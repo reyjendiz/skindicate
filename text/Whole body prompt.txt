@@ -1,0 +1,23 @@
+Attach "Templates\Body Lucia.png" or "Templates\Body Jason.png" to ChatGPT or Gemini and copy the text below. Change the THEME line.
+Save the result in full size into the folder "Whole body". The file's name becomes the tattoo's name.
+If it comes out wrong, answer: "Take the original sheet and repeat. Do not change the figures: same pose, size and place."
+
+=====
+
+Edit the attached picture. It is a sheet for a tattoo in a game: a flat mannequin of an adult, FRONT on the left, BACK on the right. Draw one whole-body tattoo on it.
+
+THEME: Japanese dragon, waves and peonies. The main drawing on the back, it goes on over the chest and belly, arms and legs in the same style.
+
+DO NOT CHANGE THE FIGURES
+- Both figures stay where they are: same pose, size, outline and body colour. No turning, cropping or zooming.
+- Landscape picture, 3:2, the largest size you can make.
+- Pure white background. No shadows, volume, folds, face, hair or clothes. The body stays flat, one colour.
+
+THE DRAWING
+- Only inside the outline of the body. Nothing on the head, fingers and feet.
+- Black and grey: clear dark lines, shading with dots and hatching. Clean skin between the parts, no solid black.
+- Lines not too thin: small details cannot be seen in the game.
+- On the sides the front and the back meet at the same height, so that it looks like one piece.
+- No text, frames, captions or watermarks. Nothing around the figures.
+
+Return one picture with both figures.

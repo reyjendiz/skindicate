@@ -1,0 +1,35 @@
+SKINDICATE
+
+ADD A PICTURE
+Put a png, jpg, webp or bmp on a white or transparent background into "Any place", or drop it onto the window
+of Skindicate.exe. The game and the program notice it by themselves, it comes first in the row.
+40 new pictures (a whole body takes up to 8) fit into one session of the game, the others come after a restart.
+
+IN THE GAME
+Press T. Click a picture, then drag it on the body.
+   LMB drag      move a tattoo, or turn the body beside it
+   RMB           take a tattoo off, or move the view
+   Wheel         size of the tattoo, or zoom
+   Layers        what lies over what; the eye hides a tattoo, the bin removes it
+   W S A D Q E   fly with the game's camera, Shift is faster
+   F ("Fly")     look around without holding a button, F again brings the cursor back
+   RU / EN       language
+
+WITHOUT THE GAME
+Skindicate.exe is the same menu in its own window. What you do there is in the game at the next start.
+While the game runs it does not open: use T then.
+
+FOLDERS
+   Any place           no fixed place, you choose it in the menu
+   Any place (as is)   the same, colour and density stay as in the picture
+   Back, Front, Arms, Legs back, Legs front   drawn on a template, lands exactly where you drew it
+   Whole body          one picture for the whole body
+   Templates           the sheets to draw on: (clean) has the figure, (empty sheet) is a transparent layer
+
+THE WHOLE BODY IN ONE PICTURE
+Take "Templates\Body Lucia.png" or "Templates\Body Jason.png", draw on it yourself or give it to ChatGPT or Gemini with the
+text from "Whole body prompt.txt". Both figures must keep their pose, size and place. Put the result into "Whole body".
+In the menu it is one tattoo: a click puts all of it on, another takes it off.
+
+TO REMOVE A PICTURE FROM THE LIST
+Delete it from its folder, close the game and run "Add to game.cmd". It also says which pictures failed and why.
