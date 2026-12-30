@@ -140,7 +140,7 @@ begin
     end;
 end;
 
-function FindLoader(Param: String): String; { the setup's own folder and the usual places }
+function FindLoader(Param: String): String; { the setup's own folder, then two levels of each drive }
 var I, K: Integer; Roots: TStringList; F: TFindRec; R: String;
 begin
   Result := '';
@@ -149,11 +149,15 @@ begin
     Roots.Add(ExpandConstant('{src}\'));
     for I := Ord('C') to Ord('H') do begin
       Roots.Add(Chr(I) + ':\');
-      Roots.Add(Chr(I) + ':\Games\');
-      Roots.Add(Chr(I) + ':\Grand Theft Auto VI\');
-      Roots.Add(Chr(I) + ':\GTA VI\');
-      Roots.Add(Chr(I) + ':\GTA6\');
-      Roots.Add(Chr(I) + ':\Games\Grand Theft Auto VI\');
+      if FindFirst(Chr(I) + ':\*', F) then
+        try
+          repeat
+            if (F.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (F.Name <> '.') and (F.Name <> '..') then
+              Roots.Add(Chr(I) + ':\' + F.Name + '\');
+          until not FindNext(F);
+        finally
+          FindClose(F);
+        end;
     end;
     for I := 0 to Roots.Count - 1 do begin
       R := Roots[I];
@@ -176,7 +180,7 @@ begin
   end;
   K := Length(Result);
   if (K > 3) and (Result[K] = '\') then Result := Copy(Result, 1, K - 1);
-  if Result = '' then Result := ExpandConstant('{sd}\GTA VI');
+  if Result = '' then Result := ExpandConstant('{sd}\Launcher');
 end;
 
 function IsGame(D: String): Boolean;

@@ -1,4 +1,4 @@
-"""Reading GTA VI 1.0.2.1 drawables (.#dr, .zdr) as OpenRAGE extracts them.
+"""Reading 1.0.2.1 drawables (.#dr, .zdr) as OpenRAGE extracts them.
 
 An extracted model is the decoded resource: the system part (structures,
 pointers from 0x50000000) followed by the graphics part (vertex and index

@@ -1,4 +1,4 @@
-"""Puts a new mesh into a GTA VI 1.0.2.1 drawable in place of its own, and
+"""Puts a new mesh into a 1.0.2.1 drawable in place of its own, and
 writes a loose .zdr for mods/stream: vise-vfs then streams it instead of the
 game's model of that name, so every object of that model shows the new mesh.
 

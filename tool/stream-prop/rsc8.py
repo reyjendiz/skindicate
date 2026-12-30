@@ -1,4 +1,4 @@
-"""Write a loose, uncompressed GTA VI RSC8 resource."""
+"""Write a loose, uncompressed RSC8 resource."""
 import struct
 
 MAGIC = 0x38435352

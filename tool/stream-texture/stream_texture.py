@@ -275,7 +275,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.set_defaults(func=cmd_replace)
 
     p_find = sub.add_parser("find", help="find which stock .ttpf pool holds a texture key or asset name")
-    p_find.add_argument("--game", required=True, help="GTA VI game folder containing data\\ttdb")
+    p_find.add_argument("--game", required=True, help="game folder containing data\\ttdb")
     p_find.add_argument("--key", required=True, help="texture key (hex) or texture asset name")
     p_find.set_defaults(func=cmd_find)
 

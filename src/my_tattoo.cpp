@@ -19,7 +19,7 @@
 #include <vector>
 #pragma comment(lib,"user32.lib")
 
-// My Tattoo 0.3: GTA VI 1.0.2.1 / VISE.
+// Game build 1.0.2.1 / VISE.
 // Own pictures (mods/textures/my-tattoos) anywhere on Lucia's and Jason's bodies, several at once, put on with a mouse editor.
 // Each one borrows tattoos of the game in memory only: their picture and their place on the skin sheets. Both are given back
 // when the own tattoo comes off, so the game's tattoos stay as they were.

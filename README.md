@@ -1,6 +1,6 @@
 # Skindicate
 
-Your own tattoos in GTA VI on PC. Drop a picture into a folder, press T in the game, drag it on Lucia or Jason.
+Your own tattoos in the game, for Lucia and Jason. PC, runs on the mod loader [VISE](https://github.com/letilav0/VISE). Drop a picture into a folder, press T in the game, drag it on the body.
 
 ![Skindicate](docs/banner.png)
 
@@ -54,7 +54,7 @@ The game already has its own tattoos. The plugin (C++, runs on VISE) wears those
 ### Why not
 
 - **No nudity.** The figure in the menu is a smooth mannequin without details, and there are no nude skins or models here. This is a mod about tattoos, and a plain body shows them best.
-- **No game files.** Models and textures belong to Rockstar, so I made the figure myself, after the proportions of the body. The converter reads one file of your own copy and changes nothing in it.
+- **No game files.** Models and textures belong to its authors, so I made the figure myself, after the proportions of the body. The converter reads one file of your own copy and changes nothing in it.
 - **No pictures from Pinterest.** They have authors who did not agree to it. Inside are public domain drawings and my own. Your folder is your business.
 - **No online.** Only single player.
 - **40 new pictures per session.** The game reads its list of textures at the start, so the mod keeps 40 spare places. The rest come after a restart.
@@ -75,7 +75,7 @@ Windows settings, Apps, Skindicate. Your own pictures stay. VISE stays too, othe
 
 ## Русский
 
-Свои тату в GTA VI на ПК. Кидаешь картинку в папку, жмёшь T в игре и перетаскиваешь её на Люсию или Джейсона.
+Свои тату в игре, для Люсии и Джейсона. ПК, работает на загрузчике модов [VISE](https://github.com/letilav0/VISE). Кидаешь картинку в папку, жмёшь T в игре и перетаскиваешь её на тело.
 
 - Любая картинка на белом или прозрачном фоне: png, jpg, webp, bmp. Фон убирается сам.
 - Двигать, менять размер, наклонять, слои, несколько тату сразу: спина, грудь, руки, ноги, лицо.
@@ -119,7 +119,7 @@ Windows может написать, что издатель неизвесте�
 ### Почему чего-то нет
 
 - **Нет наготы.** Фигура в меню это гладкий манекен без деталей, голых скинов и моделей тут нет. Мод про тату, а их лучше всего видно на простом теле.
-- **Нет файлов игры.** Модели и текстуры принадлежат Rockstar, поэтому фигуру я сделал сам, по пропорциям тела. Конвертер читает один файл из твоей копии игры и ничего в ней не меняет.
+- **Нет файлов игры.** Модели и текстуры принадлежат её авторам, поэтому фигуру я сделал сам, по пропорциям тела. Конвертер читает один файл из твоей копии игры и ничего в ней не меняет.
 - **Нет картинок с Pinterest.** У них есть авторы, и согласия они не давали. Внутри рисунки из общественного достояния и мои. Что класть в свою папку, решаешь ты.
 - **Нет онлайна.** Только одиночная игра.
 - **40 новых картинок за запуск.** Список текстур игра читает при старте, поэтому мод держит 40 запасных мест. Остальные появятся после перезапуска.
@@ -136,4 +136,4 @@ Windows может написать, что издатель неизвесте�
 
 ## License
 
-[MIT](LICENSE). What is not mine is listed in [THIRD-PARTY.md](THIRD-PARTY.md). Not connected with Rockstar Games or Take-Two.
+[MIT](LICENSE). What is not mine is listed in [THIRD-PARTY.md](THIRD-PARTY.md). Not connected with the makers of the game.

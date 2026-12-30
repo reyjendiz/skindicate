@@ -81,4 +81,4 @@ The other tattoos in `tattoos/` are my own, most of them drawn with an image gen
 
 ## The game
 
-There are no files of Grand Theft Auto VI here. The names of the game and its characters belong to Rockstar Games and Take-Two. The mod has nothing to do with them.
+There are no files of the game here. Its characters and their names belong to their owners, the mod is not connected with them.

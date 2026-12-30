@@ -10,7 +10,7 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-# DXGI BC format numbers used by GTA VI 1.0.2.1 texture pools.
+# DXGI BC format numbers used by 1.0.2.1 texture pools.
 FORMAT_NAMES = {
     71: "BC1_UNORM",
     72: "BC1_UNORM_SRGB",

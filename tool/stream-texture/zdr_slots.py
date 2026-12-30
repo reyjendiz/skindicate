@@ -17,7 +17,7 @@ import drawable_write as dw  # noqa: E402
 import rsc8  # noqa: E402
 import zdr  # noqa: E402
 
-# Shader texture parameter name hashes seen on stock GTA VI donor prop shaders.
+# Shader texture parameter name hashes seen on stock donor prop shaders.
 KNOWN_SLOTS = {
     0xC8E8C282: "DiffuseTex",
     0xC6F46E79: "SpecularTex",
