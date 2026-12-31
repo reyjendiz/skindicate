@@ -12,6 +12,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <iterator>
+#include <array>
 #include <map>
 #include <mutex>
 #include <string>
@@ -33,7 +34,8 @@ constexpr U people[2]={0xD058819F,0x072B3FF4}, models[2]={0x3F959856,0x1545B75D}
 constexpr Q peopleRva=0x078ABA10, setsRva=0x078A34D8, showRva=0x027C6390, catalogRva=0x0ABB8E50,
             enterRva=0x00004B40, leaveRva=0x04D9DAB0, nativeLockRva=0x0AAD44E0;
 constexpr Q nInsert=0x702229C7017811F7, nRemove=0x015459341C6A1F83, nBlock=0xF863094301664992; // PAD::DISABLE_CONTROL_ACTION
-constexpr size_t mostWorn=16;
+constexpr size_t mostWorn=40;                                 // on one person
+constexpr int rowsMost=16;                                    // of the list of layers seen at once, the wheel shows the rest
 const char* const names_[2]={"Lucia","Jason"};
 int me=0;                                                      // whose the state below is, see as()
 
@@ -147,6 +149,15 @@ bool readBody(const std::vector<uint8_t>& b,Body& o) {
     }
     return n[0] && n[1];
 }
+// Where head, torso and legs meet and a sheet runs on from one to the other: its place there.
+struct Joint { U sheet,pieces; float u,v; };
+std::vector<Joint> meets;
+void findJoints(const Body& b) {
+    meets.clear();std::map<std::array<int,3>,std::vector<const Vert*>> at_;
+    for(const Vert& v:b.v) if(v.kind<4) at_[{int(std::lround(v.p[0]*1e4f)),int(std::lround(v.p[1]*1e4f)),int(std::lround(v.p[2]*1e4f))}].push_back(&v);
+    for(auto& [k,l]:at_) for(auto* a:l) for(auto* c:l) if(a->kind<c->kind) for(int s=0;s<2;s++)
+        if(a->uv[s][0]>-3 && std::fabs(a->uv[s][0]-c->uv[s][0])+std::fabs(a->uv[s][1]-c->uv[s][1])<.01f) meets.push_back({U(s)+2,1u<<(int(a->kind)-1)|1u<<(int(c->kind)-1),a->uv[s][0],a->uv[s][1]});
+}
 std::wstring shelfDir;                                        // where the pictures of the mod are
 bool readRow(char* s,Picture& p) { // a line of list.txt with its preview
     int used=0;p={};
@@ -176,6 +187,7 @@ int load() { // how many pictures; anything broken is left out
     pictures.clear();pictures.reserve(mostPictures);shelf.clear();
     if(d.empty() || !readFile(d+L"views.bin",b,1<<28) || !readViews(b,views)) {views.clear();note("no body views (views.bin), nothing to show",VISE_LOG_WARN);return 0;}
     if(!readFile(d+L"body.bin",b,1<<26) || !readBody(b,bodies[0]) || bodies[0].wide.size()!=views.size()) {bodies[0]={};note("no figure (body.bin of this version), so no editor",VISE_LOG_WARN);}
+    findJoints(bodies[0]);
     if(!readFile(d+L"body_jason.bin",b,1<<26) || !readBody(b,bodies[1]) || bodies[1].wide.size()!=views.size()) {bodies[1]={};note("no figure of Jason (body_jason.bin), hers is shown for him",VISE_LOG_WARN);}
     int bad=0;
     if(!eachRow([&](char* s){Picture p;if(pictures.size()>=mostPictures) return;if(readRow(s,p)) pictures.push_back(std::move(p));else bad++;})) {note("no list of pictures (list.txt)",VISE_LOG_WARN);return 0;}
@@ -187,7 +199,7 @@ const Picture* find(Q key) {for(auto& p:pictures) if(p.key==key) return &p;retur
 
 // --- a tattoo's place on a view -> its matrices on the skin sheets ---
 struct Worn { Q key; int view; float x,y,w,h,turn; bool off=false; bool operator==(const Worn&) const=default; };
-struct Fit { U sheet,pieces; float m[6],lo=-99,hi=99; };      // lo, hi: the part of the sheet it is drawn on, across
+struct Fit { U sheet,pieces; float m[6],lo=-99,hi=99,up=-9,down=9; bool cap=false; }; // lo, hi, up, down: the part of the sheet it is drawn on; cap: on the shoulder, see shoulder()
                                      // tu=u*m0+v*m2+m4, tv=u*m1+v*m3+m5
 // The picture's own coordinates (0..1 inside) of a point of the view.
 void inside(const Worn& t,float x,float y,float& a,float& b) {
@@ -216,6 +228,23 @@ void round_(std::vector<Fit>& l,U arm) {
         for(int c=0;c<4;c++) {const float u=((float(c&1)-f.m[4])*f.m[3]-(float(c>>1)-f.m[5])*f.m[2])/d;a=std::min(a,u);b=std::max(b,u);}
         l[i].lo=f.lo=T;l[i].hi=f.hi=T+1;
         for(float k:{a<T-.03f?-1.f:0.f,b>T+1.03f?1.f:0.f}) if(k!=0) {Fit g=f;g.m[4]+=k*f.m[0];g.m[5]+=k*f.m[1];l.push_back(g);}
+    }
+}
+// The arm's skin runs on over the shoulder, but the skin's plain layout has that with the trunk, out of the arms' frame: a tattoo ended in a straight cut there.
+// It gets a part of its own on the trunk. Only where the skin lies even: in the armpit, past capEnd, it is pulled to three times its width.
+constexpr float capEdge=.03f,capTop=0,capEnd=.205f;           // across the arm, and along it from the neck
+void shoulder(std::vector<Fit>& l,U arm) {
+    if(!lines) return;
+    for(size_t i=0,n=l.size();i<n;i++) {
+        Fit f=l[i];if(f.sheet!=4 || f.pieces!=2) continue;
+        f.lo=float(arm)+capEdge;f.hi=float(arm)+1-capEdge;f.up=capTop;f.down=capEnd;f.cap=true;
+        const float d=f.m[0]*f.m[3]-f.m[1]*f.m[2];float p[4]={99,-99,99,-99},q[4]={99,-99,99,-99}; // the picture's reach on the sheet, the shoulder's on the picture
+        for(int c=0;c<4;c++) {
+            const float a=float(c&1)-f.m[4],b=float(c>>1)-f.m[5],u=(a*f.m[3]-b*f.m[2])/d,v=(b*f.m[0]-a*f.m[1])/d,U_=c&1?f.hi:f.lo,V_=c>>1?capEnd:capTop,
+                        A=U_*f.m[0]+V_*f.m[2]+f.m[4],B=U_*f.m[1]+V_*f.m[3]+f.m[5];
+            p[0]=std::min(p[0],u);p[1]=std::max(p[1],u);p[2]=std::min(p[2],v);p[3]=std::max(p[3],v);q[0]=std::min(q[0],A);q[1]=std::max(q[1],A);q[2]=std::min(q[2],B);q[3]=std::max(q[3],B);
+        }
+        if(p[0]<f.hi && p[1]>f.lo && p[2]<capEnd && p[3]>capTop && q[0]<1 && q[1]>0 && q[2]<1 && q[3]>0) l.push_back(f);
     }
 }
 std::vector<Fit> fit(const View& v,const Worn& t) {
@@ -275,9 +304,13 @@ std::vector<Fit> fit(const View& v,const Worn& t) {
             if(!solve(p.s,f.m,miss)) continue;
             for(int i=1;i<4;i++) if(p.seen[i]>p.s.n*.02) f.pieces|=1u<<(i-1);
             if(lines && joined.size()>1 && f.pieces==4) (p.s.u<p.s.n*.5?f.hi:f.lo)=.5f; // each leg its own: they meet in the middle of the sheet
+            // The legs' views end at the hips: a picture over the edge goes on on the next piece wherever its sheet does.
+            for(const Joint& j:meets) if(j.sheet==f.sheet && j.pieces&f.pieces && j.u>=f.lo && j.u<f.hi) {
+                const float a=j.u*f.m[0]+j.v*f.m[2]+f.m[4],b=j.u*f.m[1]+j.v*f.m[3]+f.m[5];if(a>=0 && a<1 && b>=0 && b<1) f.pieces|=j.pieces;
+            }
             out.push_back(f);
         }
-        if(!out.empty() && (all>=12 || grow==8)) {round_(out,joined[0].tile);return out;}
+        if(!out.empty() && (all>=12 || grow==8)) {round_(out,joined[0].tile);shoulder(out,joined[0].tile);return out;}
         out.clear();
     }
     return out;
@@ -303,13 +336,13 @@ bool isPlace(const uint8_t* k,const Stock& s) {
 constexpr int corner[4]={0,5,8,9};
 constexpr float all_[4]={1,1,0,0};                             // the whole skin; many of the game's own have it
 // On the arms' sheet the trunk lies stretched over the same places. In the plain layout of the torso both arms end above .414 and the trunk begins below: an arm's tattoo gets that frame.
-constexpr float armEnd=.414f, arms_[4]={1,1/armEnd,0,0};
+constexpr float armEnd=.414f, arms_[4]={1,1/armEnd,0,0}, trunk_[4]={1,1/(1-armEnd),0,-armEnd/(1-armEnd)};
 // Three also have four lines on the sheet (0x207EEC03 of the place) past which nothing is drawn: a tattoo on the cheek came out cut. They are never taken; one worn from before moves.
 bool narrow(int i) {const U u=stock[i].item;return u==0xF1E7BB75 || u==0x630F688D || u==0xA542E5E3;}
 // The four lines at 0x48 of a place, from corner to corner of what may be drawn on; nearly all of the game's have none.
 constexpr float endless=3.40282347e38f, noLines[4]={0,endless,endless,endless};
 bool lined(int i) {return !narrow(i);}                      // those that get lines of ours
-const float* window(int i) {return stock[i].sheet==4 && stock[i].pieces==2?arms_:all_;}
+const float* window(int i,const Fit* part) {return part && part->cap?trunk_:stock[i].sheet==4 && stock[i].pieces==2?arms_:all_;}
 Q head(U place) {return Q(place)<<32|14;}
 bool isFrame(const uint8_t* k,const float* m) {
     for(int i=0;i<12;i++) {float v=i==10?1.f:0.f;for(int c=0;c<4;c++) if(corner[c]==i) v=m[c];if(!close(at<float>(Q(k),0x20+4*size_t(i)),v)) return false;}
@@ -324,8 +357,8 @@ int search() { // how many slots can be used
     constexpr size_t step=1<<20,edge=0x140;
     for(Slot& s:slots) s={};
     lines=true;
-    auto hash=[](Q k){return size_t(k*0x9E3779B97F4A7C15>>52);};
-    std::vector<uint8_t> b(step+2*edge),here(4096);
+    auto hash=[](Q k){return size_t(k*0x9E3779B97F4A7C15>>48);};
+    std::vector<uint8_t> b(step+2*edge),here(65536);
     for(auto& s:stock) {here[hash(s.key)]=1;for(U k=0;k<s.places;k++) here[hash(head(s.frames[k].place))]=1;}
     MEMORY_BASIC_INFORMATION m;
     for(Q a=from;a<to && VirtualQuery(reinterpret_cast<void*>(a),&m,sizeof m);a=Q(m.BaseAddress)+m.RegionSize) {
@@ -384,13 +417,13 @@ bool write(int i,Q key,const float* m,const Stock& like,const Fit* part=nullptr)
     for(Q p:s.places) {
         for(int c=0;c<6;c+=2) ok&=put(p+0xD8+4*size_t(cell[c]),m+c,8);
         if(lined(i) && lines) {
-            const float a=part?part->lo:0,b=part?part->hi:0,q[4][4]={{b,-9,a,-9},{b,9,b,-9},{a,9,b,9},{a,-9,a,9}};
+            const float a=part?part->lo:0,b=part?part->hi:0,c=part?part->up:0,d=part?part->down:0,q[4][4]={{b,c,a,c},{b,d,b,c},{a,d,b,d},{a,c,a,d}};
             for(int l=0;l<4;l++) ok&=put(p+0x48+16*size_t(l),part && (part->hi<99 || part->lo>-99)?q[l]:noLines,16);
         }
         ok&=put(p,&key,8);
         if(s.plainPlace) ok&=put(p+0x3C,like.ink,12) && put(p+0xCC,&like.op,4);
     }
-    for(const Frame& f:s.frames) {const float* v=key==stock[i].key?stock[i].frames[f.k].m:window(i);for(int c=0;c<4;c++) ok&=put(f.at+0x20+4*size_t(corner[c]),v+c,4);}
+    for(const Frame& f:s.frames) {const float* v=key==stock[i].key?stock[i].frames[f.k].m:window(i,part);for(int c=0;c<4;c++) ok&=put(f.at+0x20+4*size_t(corner[c]),v+c,4);}
     return ok;
 }
 void giveBack(int i) {write(i,stock[i].key,stock[i].m,stock[i]);}
@@ -772,7 +805,12 @@ struct Eye { float ca,sa,ct,st,s,w,h; const float* at_;
     void turn(const float* v,float* o) const {const float z=ca*v[2]-sa*v[0];o[0]=ca*v[0]+sa*v[2];o[1]=ct*v[1]-st*z;o[2]=st*v[1]+ct*z;}
     void point(const float* v,float* o) const {const float q[3]={v[0]-at_[0],v[1]-at_[1],v[2]-at_[2]};turn(q,o);o[0]=o[0]*s+w;o[1]=h-o[1]*s;}
 };
-void armsOnly(float uv[3][2],int kind,const float* at_) {if(kind==2 && at_[1]*1.125f>armEnd) uv[2][0]=uv[2][1]=-20;} // no arms' sheet on the trunk; the torso has 1024 of the 1152 lines of the figure's picture
+constexpr float capAway=10;                                  // the shoulder's dots are kept this far aside of the arms', only a part for the shoulder finds them
+// No arms' sheet on the trunk but for the shoulder. mark: Vert::cloth; -1 arm, -2 trunk on a figure with a picture of its own, which is not laid out like the game's skin.
+void armsOnly(float uv[3][2],int kind,const float* at_,float mark) {
+    if(kind!=2 || (mark<0?mark>-1.5f:at_[1]*1.125f<=armEnd)) return;
+    if(uv[2][1]>=capTop && uv[2][1]<capEnd && uv[2][0]>-3) uv[2][0]+=capAway;else uv[2][0]=uv[2][1]=-20;
+} // the torso has 1024 of the 1152 lines of the figure's picture
 void raster(const Cam& c,int W,int H,Raster& r) {
     r.w=W;r.h=H;r.d.assign(size_t(W)*size_t(H),{-1,0,0,-1e9f});
     const Eye e(c,W,H);std::vector<float> q(body->v.size()*3);
@@ -812,7 +850,7 @@ void sample(const std::vector<uint8_t>& from_,int n,float a,float b,float* c) { 
 }
 bool on_(const Fit& f,const float uv[3][2],int kind,float& a,float& b) { // the dot's place in a tattoo, the way the game puts it on the skin
     if(kind<1 || kind>3 || !(f.pieces>>(kind-1)&1)) return false;
-    const float u=uv[f.sheet-2][0],v=uv[f.sheet-2][1];if(u<-3 || u<f.lo || u>=f.hi) return false;
+    const float u=uv[f.sheet-2][0]-(f.cap?capAway:0),v=uv[f.sheet-2][1];if(u<-3 || u<f.lo || u>=f.hi || v<f.up || v>=f.down) return false;
     a=u*f.m[0]+v*f.m[2]+f.m[4];b=u*f.m[1]+v*f.m[3]+f.m[5];return a>=0 && a<1 && b>=0 && b<1;
 }
 void shade(const Raster& r,const Cam& c,const std::vector<Ink>& inks,std::vector<uint8_t>& out) {
@@ -824,7 +862,7 @@ void shade(const Raster& r,const Cam& c,const std::vector<Ink>& inks,std::vector
         const float len=1/std::max(1e-6f,std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]));for(float& v:n) v*=len;
         colour(p,int(body->dense[size_t(d.t)/3]-near_+.5f),k);
         if(kind<4 && !inks.empty()) {
-            mix(d,[](const Vert& v){return &v.uv[0][0];},&uv[0][0],6);armsOnly(uv,kind,p);
+            mix(d,[](const Vert& v){return &v.uv[0][0];},&uv[0][0],6);armsOnly(uv,kind,p,one.cloth);
             for(const Ink& t:inks) for(const Fit& f:t.f) {
                 float a,b,q[4];if(!on_(f,uv,kind,a,b)) continue;
                 if(t.dots>200) sample(t.p->small,side,a,b,q);else sample(t.p->tiny,small,a,b,q);
@@ -879,6 +917,7 @@ struct Editor {
     float dx=0,dy=0,went=0;                                   // went: how far the mouse moved with the right button down
     bool down[256]{},ate[256]{};                              // ate: this press was kept from the game
     Q wheelAt=0,opened=0;
+    int layerTop=0;                                           // the first layer seen in the list
     bool dirty=true,thumbs=true;
     const char* hint="";
 } ed;
@@ -887,8 +926,8 @@ int edited=0;                                                 // whose tattoos t
 std::atomic<bool> open_{},applyAsked{},saveAsked{},hooksOn{},menuUp{},camera{};
 std::atomic<int> undoAsked{},appAsked{NONE};
 std::atomic<Q> drawnAt{};
-struct Layout { float s; Rect panel,grip,tabs,stage,row,cell,layers,button[BUTTONS];
-    Rect layer(int n) const {return {layers.x+8*s,layers.y+(52+44*float(n))*s,layers.w-16*s,42*s};} // the n-th from the top
+struct Layout { float s; int top; Rect panel,grip,tabs,stage,row,cell,layers,button[BUTTONS];
+    Rect layer(int n) const {return {layers.x+8*s,layers.y+(52+44*float(n-top))*s,layers.w-16*s,42*s};} // the n-th from the top
     Rect mark(int n,int part) const {const Rect r=layer(n);return {r.x+r.w+float(part*32-164)*s,r.y+4*s,32*s,34*s};} // 1 eye, 2 up, 3 down, 4 bin
 };
 Layout layout() {
@@ -901,7 +940,7 @@ Layout layout() {
     l.tabs={p.x+20*s,p.y+894*s,p.w-40*s,42*s};
     auto b=[&](int i,float x,float y,float w,float h=38){l.button[i]={p.x+x*s,p.y+y*s,w*s,h*s};};
     b(SPIN,776,20,120);b(FLY,776,64,120);b(LAYERS,776,108,120);b(LIVE,776,152,120);b(LANG,24,20,64);if(offline) l.button[LAYERS]=l.button[FLY];
-    const float w=370*s,right=p.x+p.w+10*s,h=(60+44*std::max(1.f,float(ed.list.size())))*s; // beside the menu, where there is room
+    const float w=370*s,right=p.x+p.w+10*s,all=float(ed.list.size()),h=(60+44*std::clamp(all,1.f,float(rowsMost)))*s;l.top=std::clamp(ed.layerTop,0,std::max(0,int(all)-rowsMost)); // beside the menu, where there is room
     l.layers={std::clamp(right+w<=ed.W?right:p.x-10*s-w,0.f,std::max(0.f,ed.W-w)),std::clamp(p.y,0.f,std::max(0.f,ed.H-h)),w,h};
     float x=24;for(int i=SMALLER;i<=TAKE_OFF;i++) {b(i,x,592,112);x+=114;}
     b(UNDO,630,948,138);b(SAVE,772,948,124);b(BACK,8,756,34,112);b(NEXT,878,756,34,112);
@@ -931,7 +970,7 @@ bool hitAt(const Layout& l,float x,float y,Hit& o) { // what of the body is unde
         if(m>=-1e-4f && n>=-1e-4f && m+n<=1.0001f && z>d.z) d={int(t),m,n,z};
     }
     if(d.t<0) return false;
-    o.kind=int(body->v[body->t[size_t(d.t)]].kind);mix(d,[](const Vert& v){return &v.uv[0][0];},&o.uv[0][0],6);float p[2];mix(d,[](const Vert& v){return v.at;},p,2);armsOnly(o.uv,o.kind,p);mix(d,[](const Vert& v){return v.p;},o.p,3);return true;
+    o.kind=int(body->v[body->t[size_t(d.t)]].kind);mix(d,[](const Vert& v){return &v.uv[0][0];},&o.uv[0][0],6);float p[2];mix(d,[](const Vert& v){return v.at;},p,2);armsOnly(o.uv,o.kind,p,body->v[body->t[size_t(d.t)]].cloth);mix(d,[](const Vert& v){return v.p;},o.p,3);return true;
 }
 int under(const Hit& h) { // the topmost tattoo there
     refit();float a,b;
@@ -975,7 +1014,7 @@ void add(const Picture& p) {
         if(!ok) {t.view=0;t.x=.5f;t.y=.55f;}
         const float k=face_?std::min(1.f,.09f/std::max(t.w,t.h)/body->wide[size_t(t.view)]):body->wide[0]/body->wide[size_t(t.view)];t.w*=k;t.h*=k;toLimb(t); // on the face 9 cm to begin with
     }
-    ed.list.push_back(t);ed.sel=int(ed.list.size())-1;ed.dirty=true;ed.hint="";applyAsked=true;face(t);
+    ed.list.push_back(t);ed.sel=int(ed.list.size())-1;ed.layerTop=0;ed.dirty=true;ed.hint="";applyAsked=true;face(t);
 }
 bool has(const Item& t,Q key) {return std::any_of(t.pics.begin(),t.pics.end(),[&](int i){return pictures[size_t(i)].key==key;});}
 bool wears(const Item& t) {return std::all_of(t.pics.begin(),t.pics.end(),[&](int i){return std::any_of(ed.list.begin(),ed.list.end(),[&](const Worn& w){return w.key==pictures[size_t(i)].key;});});}
@@ -1009,8 +1048,8 @@ void flight(bool on_) {
 }
 void together() {if(beside) ed.free=false;}                   // the menu's own turning and zooming takes the game's camera along again
 void layerClick(const Layout& l) { // the list beside the menu, the topmost tattoo first
-    const int all=int(ed.list.size()),n=int((ed.y-l.layer(0).y)/(44*l.s)),i=all-1-n;
-    if(ed.y<l.layer(0).y || i<0 || i>=all) return;
+    const int all=int(ed.list.size()),n=l.top+int((ed.y-l.layer(l.top).y)/(44*l.s)),i=all-1-n;
+    if(ed.y<l.layer(l.top).y || i<0 || i>=all || n>=l.top+rowsMost) return;
     int part=0;for(int p=1;p<5;p++) if(l.mark(n,p).has(ed.x,ed.y)) part=p;
     if(!part) {ed.sel=i;ed.dirty=true;if(!ed.list[size_t(i)].off) face(ed.list[size_t(i)]);return;}
     if(part==4) {const int was=ed.sel;drop(i);ed.sel=was==i?-1:was>i?was-1:was;ed.hint="";return;}
@@ -1080,7 +1119,7 @@ void mouseWheel(int d,Q now) {
     std::lock_guard g(ed.lock);const Layout l=layout();
     if(!d) return;
     if(ed.fly) {ed.lens*=std::pow(1.1f,-float(d)/120);return;}
-    if(onLayers(l,ed.x,ed.y)) return;
+    if(onLayers(l,ed.x,ed.y)) {ed.layerTop=l.top+(d<0?2:-2);return;} // layout() keeps it within the list
     if(l.row.has(ed.x,ed.y)) {page_(d<0?perPage:-perPage);return;}
     if(onPerson(l,ed.x,ed.y) && (ed.free || !beside)) {ed.free=true;ed.lens*=std::pow(1.1f,-float(d)/120);return;}
     Hit h;if(!l.stage.has(ed.x,ed.y) && !onPerson(l,ed.x,ed.y)) return;
@@ -1161,7 +1200,7 @@ void openEditor(Q now) {
     closeEditor();                                            // the threads of the last time, long done
     edited=me;body=&bodies[me && !bodies[1].t.empty()];
     std::lock_guard g(ed.lock);
-    ed.list=want;ed.sel=-1;ed.drag=ed.pulled=ed.moved=ed.turn=ed.pan=ed.hold=ed.fly=ed.free=ed.look=false;ed.lookX=ed.lookY=0;ed.lens=1;ed.shift=ed.ctrl=ed.down['Z']=false;ed.spin=true;ed.tab=0;ed.cam=ed.goal={};ed.dirty=ed.thumbs=true;ed.wheelAt=0;ed.opened=now;ed.hint="";
+    ed.list=want;ed.sel=-1;ed.drag=ed.pulled=ed.moved=ed.turn=ed.pan=ed.hold=ed.fly=ed.free=ed.look=false;ed.lookX=ed.lookY=0;ed.lens=1;ed.shift=ed.ctrl=ed.down['Z']=false;ed.spin=true;ed.tab=0;ed.cam=ed.goal={};ed.dirty=ed.thumbs=true;ed.wheelAt=0;ed.layerTop=0;ed.opened=now;ed.hint="";
     for(U k:{U(VK_RETURN),U(VK_ESCAPE),U(VK_BACK),hotkey,U('F'),U('W'),U('A'),U('S'),U('D'),U('Q'),U('E')}) {ed.down[k]=GetAsyncKeyState(int(k))<0;ed.ate[k]=false;}
     applyAsked=saveAsked=camera=false;undoAsked=0;drawnAt=now;open_=true;
     hooks=std::thread(listen);painter=std::thread(paint);
@@ -1235,17 +1274,17 @@ void composeRow() { // the pictures of the page on squares of paper
         d[3]=255;
     }
 }
-constexpr int chip=64;                                        // of a picture in the list of layers
+constexpr int chip=64,chips=8;                                // of a picture in the list of layers; so many side by side on their canvas
 void composeLayers(std::vector<uint8_t>& px) {
-    px.assign(size_t(chip)*4*chip*4*4,0);
-    for(size_t n=0;n<layered.size() && n<16;n++) if(const Picture* p=find(layered[n])) for(int y=0;y<chip;y++) for(int x=0;x<chip;x++) {
-        uint8_t* d=&px[(size_t(int(n)/4*chip+y)*chip*4+size_t(int(n)%4*chip+x))*4];int s[4]{};
+    px.assign(size_t(chip)*chips*chip*chips*4,0);
+    for(size_t n=0;n<layered.size() && n<size_t(chips*chips);n++) if(const Picture* p=find(layered[n])) for(int y=0;y<chip;y++) for(int x=0;x<chip;x++) {
+        uint8_t* d=&px[(size_t(int(n)/chips*chip+y)*chip*chips+size_t(int(n)%chips*chip+x))*4];int s[4]{};
         for(int k=0;k<4;k++) {const uint8_t* q=&p->tiny[size_t((y*2+k/2)*small+x*2+k%2)*4];for(int i=0;i<3;i++) s[i]+=q[i]*q[3];s[3]+=q[3];}
         for(int i=0;i<3;i++) d[i]=uint8_t((float(s[i])+paper[i]*255*float(1020-s[3]))/1020);
         d[3]=255;
     }
 }
-static_assert(mostWorn<=16);
+static_assert(mostWorn<=chips*chips);
 // Words and slanted shapes: drawn here once each onto one canvas, shown by cutting it out of there. The overlay has neither
 // the game's narrow letters nor anything slanted; Windows' own Bahnschrift is close to the letters.
 struct Sheet {
@@ -1376,15 +1415,17 @@ void VISE_CALL draw(void*,const vise_draw_api_v1* d) {
     if(ed.layers) {
         std::vector<Q> keys;for(auto& t:ed.list) keys.push_back(t.key);
         if(!keys.empty() && (!layerId || keys!=layered)) {
-            static std::vector<uint8_t> px;layered=keys;composeLayers(px);if(!layerId) layerId=d->create_canvas(d->ctx,chip*4,chip*4);
-            if(!layerId || !d->update_canvas(d->ctx,layerId,px.data(),px.size(),chip*16)) layered.clear();
+            static std::vector<uint8_t> px;layered=keys;composeLayers(px);if(!layerId) layerId=d->create_canvas(d->ctx,chip*chips,chip*chips);
+            if(!layerId || !d->update_canvas(d->ctx,layerId,px.data(),px.size(),chip*chips*4)) layered.clear();
         }
         const Rect& q=l.layers;d->draw_rect_gradient(d->ctx,q.x,q.y,q.w,q.h,.17f,.155f,.215f,.97f,.055f,.05f,.075f,.97f,VISE_GRADIENT_VERTICAL);
-        text(q.x+14*s,q.y+27*s,tr("Слои","Layers"),30,white);text(q.x+q.w-14*s,q.y+28*s,keys.empty()?tr("Пока пусто","Empty so far"):tr("Верхний лежит сверху","The first is on top"),18,dim,1);
-        for(int n=0,all=int(ed.list.size());n<all;n++) {
+        text(q.x+14*s,q.y+27*s,tr("Слои","Layers"),30,white);text(q.x+q.w-14*s,q.y+28*s,keys.empty()?tr("Пока пусто","Empty so far"):ed.list.size()>size_t(rowsMost)?tr("Колесо: ещё слои","Wheel: more layers"):tr("Верхний лежит сверху","The first is on top"),18,dim,1);
+        const int all=int(ed.list.size());
+        if(all>rowsMost) {const float H=44*float(rowsMost)*s/float(all);box({q.x+q.w-6*s,q.y+52*s+H*float(l.top),4*s,H*float(rowsMost)},cyan,.9f,2);} // how far down the list is
+        for(int n=l.top;n<std::min(all,l.top+rowsMost);n++) {
             const int i=all-1-n;const Worn& t=ed.list[size_t(i)];const Rect w=l.layer(n);const bool here=w.has(ed.x,ed.y);const float c=std::round(36*s),A=t.off?.35f:1.f;
             box(w,i==ed.sel?grey:here?lit:plate,.92f,4);
-            if(layerId && !layered.empty()) {const float x=std::round(w.x+4*s),y=std::round(w.y+3*s);d->push_clip_rect(d->ctx,x,y,c,c);d->draw_canvas(d->ctx,layerId,x-c*float(i%4),y-c*float(i/4),c*4,c*4,1,1,1,A);d->pop_clip_rect(d->ctx);}
+            if(layerId && !layered.empty()) {const float x=std::round(w.x+4*s),y=std::round(w.y+3*s);d->push_clip_rect(d->ctx,x,y,c,c);d->draw_canvas(d->ctx,layerId,x-c*float(i%chips),y-c*float(i/chips),c*chips,c*chips,1,1,1,A);d->pop_clip_rect(d->ctx);}
             const Picture* p2=find(t.key);if(p2) text(w.x+48*s,w.y+w.h/2,p2->name.c_str(),20,t.off?grey:white,0,false,w.w-190*s);
             for(int part=1;part<5;part++) {
                 const Rect m=l.mark(n,part);const int z=std::max(8,int(m.w*.7f));if((part==2 && !n) || (part==3 && n==all-1)) continue;
@@ -1804,7 +1845,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
     using namespace mine;
     if(!h || !info || h->abi_major!=1 || h->abi_minor<6 || !h->log || !h->target_image ||
        !h->register_tick || !h->unregister_tick || !h->invoke_native || !h->register_hud || !h->unregister_hud) return VISE_ERR_ABI_MISMATCH;
-    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.0",5},{"Custom",6}};
+    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.1",5},{"Custom",6}};
     api=h;
     vise_target_image_info_v1 im{};im.size=sizeof im;
     if(h->target_image(h->ctx,&im)!=VISE_OK || !image_is_1021(im)) {
@@ -1816,7 +1857,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
        h->resolve_native_name(h->ctx,{"VISE::_GET_OUTFIT_COLLECTION_ITEM",33},&itemAt)!=VISE_OK) {loadSet=0;note("nobody can be dressed by the mod itself",VISE_LOG_WARN);}
     if(h->register_hud(h->ctx,draw,nullptr,&hudId)!=VISE_OK) {hudId={};note("no overlay, so no editor",VISE_LOG_WARN);}
     h->register_tick(h->ctx,tick,nullptr,&tickId);
-    note("1.0.0 ready");
+    note("1.0.1 ready");
     return VISE_OK;
 }
 // all_salons calls this when every tattoo is to go, so these do not come back by themselves.
