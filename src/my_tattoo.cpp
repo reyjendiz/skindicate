@@ -180,6 +180,39 @@ template<class F> bool eachRow(F f) { // the lines of list.txt
     while(fgets(line,sizeof line,file)) {char* s=line;if(!strncmp(s,"\xEF\xBB\xBF",3)) s+=3;s[strcspn(s,"\r\n")]=0;if(*s) f(s);}
     fclose(file);return true;
 }
+// The legs of the views on two more sheets. The fourth is the legs' own: each leg there is a pipe cut open at the back, from the crotch down.
+// The front's goes all the way round a leg too, cut along the inside; the back's ends at the shin.
+struct Legs { std::vector<Cell> front,own; };
+std::vector<Legs> legsRound;
+constexpr float ownTop=.165f,ownEnd=.87f;                     // the crotch and the ankle on the legs' own sheet
+void findLegs(const Body& b) {
+    legsRound.assign(views.size(),{});
+    for(size_t i=0;i<views.size();i++) {
+        const auto& cells=views[i].cells;Legs& out=legsRound[i];out.front.resize(cells.size());out.own.resize(cells.size());
+        std::map<std::array<int,3>,std::vector<int>> near_;constexpr float n=64;
+        for(int c=0;c<int(cells.size());c++) if(const Cell& k=cells[size_t(c)];k.piece==3 && k.sheet<4) near_[{k.sheet-2,int(std::floor(k.u*n)),int(std::floor(k.v*n))}].push_back(c);
+        if(near_.empty()) continue;
+        for(size_t t=0;t<b.t.size();t+=3) {
+            const Vert* q[3]={&b.v[b.t[t]],&b.v[b.t[t+1]],&b.v[b.t[t+2]]};if(q[0]->kind!=3) continue;
+            float lo[6],hi[6];bool ok[3];
+            for(int j=0;j<6;j++) {const float x[3]={(&q[0]->uv[0][0])[j],(&q[1]->uv[0][0])[j],(&q[2]->uv[0][0])[j]};lo[j]=std::min({x[0],x[1],x[2]});hi[j]=std::max({x[0],x[1],x[2]});}
+            for(int j=0;j<3;j++) ok[j]=lo[j*2]>-1 && hi[j*2]<2 && hi[j*2]-lo[j*2]<.25f && hi[j*2+1]-lo[j*2+1]<.25f; // not one across a cut
+            for(int s=0;s<2;s++) {
+                const float *A=q[0]->uv[s],*B=q[1]->uv[s],*C=q[2]->uv[s],d=(B[0]-A[0])*(C[1]-A[1])-(C[0]-A[0])*(B[1]-A[1]);if(!ok[s] || std::fabs(d)<1e-12f) continue;
+                for(int x=int(std::floor(lo[s*2]*n));x<=int(std::floor(hi[s*2]*n));x++) for(int y=int(std::floor(lo[s*2+1]*n));y<=int(std::floor(hi[s*2+1]*n));y++) {
+                    const auto l=near_.find({s,x,y});if(l==near_.end()) continue;
+                    for(int c:l->second) {
+                        const float u=cells[size_t(c)].u-A[0],v=cells[size_t(c)].v-A[1],k=(u*(C[1]-A[1])-v*(C[0]-A[0]))/d,m=(v*(B[0]-A[0])-u*(B[1]-A[1]))/d;
+                        if(k<-.001f || m<-.001f || k+m>1.001f) continue;
+                        auto at_=[&](int j,int w){return q[0]->uv[j][w]*(1-k-m)+q[1]->uv[j][w]*k+q[2]->uv[j][w]*m;};
+                        if(ok[0]) out.front[size_t(c)]=Cell{3,2,0,0,at_(0,0),at_(0,1)};
+                        if(ok[2] && lo[5]>=ownTop) out.own[size_t(c)]=Cell{3,4,0,0,at_(2,0),at_(2,1)};
+                    }
+                }
+            }
+        }
+    }
+}
 int load() { // how many pictures; anything broken is left out
     std::wstring& d=shelfDir;d=folder;
     std::vector<uint8_t> b;
@@ -187,7 +220,7 @@ int load() { // how many pictures; anything broken is left out
     pictures.clear();pictures.reserve(mostPictures);shelf.clear();
     if(d.empty() || !readFile(d+L"views.bin",b,1<<28) || !readViews(b,views)) {views.clear();note("no body views (views.bin), nothing to show",VISE_LOG_WARN);return 0;}
     if(!readFile(d+L"body.bin",b,1<<26) || !readBody(b,bodies[0]) || bodies[0].wide.size()!=views.size()) {bodies[0]={};note("no figure (body.bin of this version), so no editor",VISE_LOG_WARN);}
-    findJoints(bodies[0]);
+    findJoints(bodies[0]);findLegs(bodies[0]);
     if(!readFile(d+L"body_jason.bin",b,1<<26) || !readBody(b,bodies[1]) || bodies[1].wide.size()!=views.size()) {bodies[1]={};note("no figure of Jason (body_jason.bin), hers is shown for him",VISE_LOG_WARN);}
     int bad=0;
     if(!eachRow([&](char* s){Picture p;if(pictures.size()>=mostPictures) return;if(readRow(s,p)) pictures.push_back(std::move(p));else bad++;})) {note("no list of pictures (list.txt)",VISE_LOG_WARN);return 0;}
@@ -199,7 +232,7 @@ const Picture* find(Q key) {for(auto& p:pictures) if(p.key==key) return &p;retur
 
 // --- a tattoo's place on a view -> its matrices on the skin sheets ---
 struct Worn { Q key; int view; float x,y,w,h,turn; bool off=false; bool operator==(const Worn&) const=default; };
-struct Fit { U sheet,pieces; float m[6],lo=-99,hi=99,up=-9,down=9; bool cap=false; }; // lo, hi, up, down: the part of the sheet it is drawn on; cap: on the shoulder, see shoulder()
+struct Fit { U sheet,pieces; float m[6],lo=-99,hi=99,up=-9,down=9; bool cap=false,more=false; }; // more: past the cut of a leg, see oneLegParts(); lo, hi, up, down: the part of the sheet it is drawn on; cap: on the shoulder, see shoulder()
                                      // tu=u*m0+v*m2+m4, tv=u*m1+v*m3+m5
 // The picture's own coordinates (0..1 inside) of a point of the view.
 void inside(const Worn& t,float x,float y,float& a,float& b) {
@@ -247,14 +280,62 @@ void shoulder(std::vector<Fit>& l,U arm) {
         if(p[0]<f.hi && p[1]>f.lo && p[2]<capEnd && p[3]>capTop && q[0]<1 && q[1]>0 && q[2]<1 && q[3]>0) l.push_back(f);
     }
 }
+constexpr float legsMeet=.004f;                               // the inside of a leg lies up to this far in the other one's half of the sheet
+// A picture put on one leg stays there, however wide: only one near the middle, or above where the legs part, lies over both. -1: both, 0 and 1: the half of the sheet.
+int oneLeg(const View& v,const Worn& t) {
+    const int y=std::min(int(std::floor(t.y*float(v.gw))),v.gh-1);
+    if(y<0 || std::fabs(t.x-.5f)<.07f || v.cells[size_t(y*v.gw+v.gw/2)].piece) return -1;
+    for(int c=v.gw/2;c<y*v.gw;c+=v.gw) if(v.cells[size_t(c)].piece) return t.x>.5f; // the gap between the legs has the body over it
+    return -1;
+}
+// Below the crotch a picture goes on the legs' own sheet, one that reaches higher stays on the sheet it shares with the trunk. Either is cut open somewhere: what reaches past the cut goes on
+// from the other edge. The game has few places for the legs on the trunk's sheets, so only where the picture has lines there.
+constexpr float legTurn=.679f,legTop=1.15f,legEnd=2.2f,ownTurn=.46f; // once round the leg; along it from the crotch to the ankle
+template<class L> void oneLegParts(std::vector<Fit>& out,Fit f,const View& v,const Worn& t,int leg,const L& local) {
+    f.pieces=4;const size_t i=size_t(&v-views.data());static const Legs none;const Legs& legs=i<legsRound.size()?legsRound[i]:none;const Picture* p=find(t.key);
+    auto at_=[](const Fit& g,float a,float b,float& u,float& w) {const float d=g.m[0]*g.m[3]-g.m[1]*g.m[2];a-=g.m[4];b-=g.m[5];u=(a*g.m[3]-b*g.m[2])/d;w=(b*g.m[0]-a*g.m[1])/d;};
+    auto lines_=[&](auto in) {int n=0;for(int j=0;j<small*small;j++) if(!p || p->tiny[size_t(j)*4+3]>=40) n+=in((float(j%small)+.5f)/float(small),(float(j/small)+.5f)/float(small));return n>=6;};
+    auto over=[&](const Fit& g,auto in) {return lines_([&](float a,float b) {float u,w;at_(g,a,b,u,w);return in(u,w);});};
+    auto move=[&](const std::vector<Cell>& cells,float round) {             // the same place on another sheet
+        float mid=0,near_=9;Sums s;double miss;float m[6],a,b;
+        for(int c=0;c<int(cells.size());c++) if(const Cell& k=cells[size_t(c)];k.piece && local(c,a,b)) if(const float d=std::hypot(a-.5f,b-.5f);d<near_) {near_=d;mid=k.u;}
+        for(int c=0;c<int(cells.size());c++) if(Cell k=cells[size_t(c)];k.piece && local(c,a,b)) {
+            k.u-=round*std::round((k.u-mid)/round);           // across the cut the leg goes on
+            s.n++;s.u+=k.u;s.v+=k.v;s.uu+=k.u*k.u;s.uv+=k.u*k.v;s.vv+=k.v*k.v;s.a+=a;s.b+=b;s.ua+=k.u*a;s.va+=k.v*a;s.ub+=k.u*b;s.vb+=k.v*b;s.aa+=a*a;s.bb+=b*b;}
+        if(s.n<12 || !solve(s,m,miss)) return false;
+        memcpy(f.m,m,sizeof m);return true;
+    };
+    const bool right=(leg==1)==(f.sheet==2);float lo,hi,turn,top,end;
+    const bool thigh=lines_([&](float a,float b) {             // on skin the legs' own sheet does not have, above the knee
+        const float co=std::cos(t.turn),si=std::sin(t.turn),x=(a-.5f)*t.w,y=(b-.5f)*t.h;const int X=int(std::floor((t.x+x*co-y*si)*float(v.gw))),Y=int(std::floor((t.y+x*si+y*co)*float(v.gw)));
+        if(X<0 || X>=v.gw || Y<0 || Y>=v.gh) return false;
+        const size_t c=size_t(Y*v.gw+X);const Cell& k=v.cells[c];return k.piece && (k.piece!=3 || ((k.u>=.5f)==(leg==1) && k.v<1.6f && !(c<legs.own.size() && legs.own[c].piece)));});
+    if(!thigh && move(legs.own,ownTurn)) {
+        f.sheet=4;turn=ownTurn;top=ownTop;end=ownEnd;lo=right?1.25f:.25f;hi=lo+.5f;f.up=top;
+    } else {
+        if(f.sheet==3) {
+            const float l=leg?.5f:0;Fit g=f;(leg?g.lo:g.hi)=leg?.5f+legsMeet:.5f-legsMeet;
+            if(!over(f,[&](float u,float w){return w>1.2f && w<2 && (u<l || u>l+.5f);}) || !move(legs.front,legTurn)) {out.push_back(g);return;}
+            f.sheet=2;
+        }
+        turn=legTurn;top=legTop;end=legEnd;lo=right?.5f+legsMeet:-.2f;hi=right?1.2f:.5f-legsMeet;
+    }
+    float mid,w_;at_(f,.5f,.5f,mid,w_);
+    f.lo=std::max(lo,mid-turn/2);f.hi=std::min(hi,mid+turn/2);if(f.lo<f.hi) out.push_back(f); // its two ends meet across the leg from its middle
+    for(float k:{-turn,turn}) {
+        Fit g=f;g.m[4]+=k*f.m[0];g.m[5]+=k*f.m[1];g.lo=std::max(lo,mid-turn/2-k);g.hi=std::min(hi,mid+turn/2-k);g.up=top;g.more=true;
+        if(g.lo<g.hi && over(g,[&](float u,float w){return u>g.lo && u<g.hi && w>top && w<end;})) out.push_back(g);
+    }
+}
 std::vector<Fit> fit(const View& v,const Worn& t) {
+    const int leg=oneLeg(v,t);
     struct Part { Sums s; U sheet,tile; int seen[4]; float m[6],off=99; };
     std::vector<Fit> out;
     for(float grow:{1.f,1.6f,2.6f,4.f,8.f}) {                 // a tiny one takes its neighbourhood's slope
         std::vector<Part> parts;
         std::vector<char> done(v.cells.size());
         std::vector<int> todo;
-        auto local=[&](int c,float& a,float& b) {inside(t,(float(c%v.gw)+.5f)/float(v.gw),(float(c/v.gw)+.5f)/float(v.gw),a,b);return std::fabs(a-.5f)<=.5f*grow && std::fabs(b-.5f)<=.5f*grow;};
+        auto local=[&](int c,float& a,float& b) {if(leg>=0 && v.cells[c].piece==3 && (v.cells[c].u>=.5f)!=(leg==1)) return false;inside(t,(float(c%v.gw)+.5f)/float(v.gw),(float(c/v.gw)+.5f)/float(v.gw),a,b);return std::fabs(a-.5f)<=.5f*grow && std::fabs(b-.5f)<=.5f*grow;};
         double all=0;
         for(int c=0;c<int(v.cells.size());c++) {
             float a,b;
@@ -303,10 +384,15 @@ std::vector<Fit> fit(const View& v,const Worn& t) {
             Fit f{p.sheet,0,{}};
             if(!solve(p.s,f.m,miss)) continue;
             for(int i=1;i<4;i++) if(p.seen[i]>p.s.n*.02) f.pieces|=1u<<(i-1);
-            if(lines && joined.size()>1 && f.pieces==4) (p.s.u<p.s.n*.5?f.hi:f.lo)=.5f; // each leg its own: they meet in the middle of the sheet
+            if(lines && f.pieces==4 && leg<0 && joined.size()>1) (p.s.u<p.s.n*.5?f.hi:f.lo)=.5f; // each leg its own: they meet in the middle of the sheet
             // The legs' views end at the hips: a picture over the edge goes on on the next piece wherever its sheet does.
             for(const Joint& j:meets) if(j.sheet==f.sheet && j.pieces&f.pieces && j.u>=f.lo && j.u<f.hi) {
                 const float a=j.u*f.m[0]+j.v*f.m[2]+f.m[4],b=j.u*f.m[1]+j.v*f.m[3]+f.m[5];if(a>=0 && a<1 && b>=0 && b<1) f.pieces|=j.pieces;
+            }
+            // On the trunk there is no such middle: there it goes on whole, as a part of its own.
+            if(lines && leg>=0 && f.pieces&4) {
+                if(f.pieces!=4) {out.push_back(f);out.back().pieces&=~4u;f.pieces=4;}
+                oneLegParts(out,f,v,t,leg,local);continue;
             }
             out.push_back(f);
         }
@@ -702,11 +788,14 @@ bool apply(Q now) {
     }
     for(size_t i=0;i<on.size();i++) if(!kept[i]) for(int s:on[i].slots) giveBack(s);
     std::vector<int> fresh_;
+    U few=0;                                                  // sheets short of places: no part past a leg's cut may cost another tattoo its place
+    {auto full=busy;for(size_t w=0;w<want.size();w++) if(spot[w]<0 && !want[w].off) for(const Fit& f:fit(views[size_t(want[w].view)],want[w])) {const auto s=take(f.sheet,f.pieces,full);if(s.empty() && !f.more) few|=1u<<f.sheet;for(int i:s) full[size_t(i)]=1;}}
     for(size_t w=0;w<want.size();w++) {
         if(spot[w]>=0) {next.push_back(on[size_t(spot[w])]);continue;}
         Put p{want[w],{}};
         if(want[w].off) {next.push_back(std::move(p));continue;}
         for(const Fit& f:fit(views[size_t(want[w].view)],want[w])) {
+            if(f.more && few>>f.sheet&1) {shortage=tr("Не хватило места для всей картинки: сними одну из тату","No room for the whole picture: take one of the tattoos off");continue;}
             auto s=take(f.sheet,f.pieces,busy);
             if(s.empty()) {shortage=tr("Не хватило места для всей картинки: сними одну из тату","No room for the whole picture: take one of the tattoos off");continue;}
             for(int i:s) {if(write(i,want[w].key,f.m,own1(),&f)) {busy[i]=1;p.slots.push_back(i);fresh_.push_back(i);} else giveBack(i);}
@@ -731,9 +820,9 @@ bool apply(Q now) {
     on=std::move(next);
     std::vector<int> stack=fresh_;                            // taking one off may move the others: look again until nothing is left to do
     while(readLook(now_)) {
-        const auto more=restack(now_.part,now_.n,stack);const bool done=more.size()==stack.size();
-        for(int i:more) if(std::find(stack.begin(),stack.end(),i)==stack.end()) changed|=wear(handle,stock[i].item,false);
-        stack=more;if(done) break;
+        const auto rest_=restack(now_.part,now_.n,stack);const bool done=rest_.size()==stack.size();
+        for(int i:rest_) if(std::find(stack.begin(),stack.end(),i)==stack.end()) changed|=wear(handle,stock[i].item,false);
+        stack=rest_;if(done) break;
     }
     if(twice) {later=stack;again=now+200;}                    // off now and on a moment later: surely drawn anew
     else for(int i:stack) if(!wear(handle,stock[i].item,true)) note("a borrowed tattoo could not be put on",VISE_LOG_WARN);
@@ -1845,7 +1934,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
     using namespace mine;
     if(!h || !info || h->abi_major!=1 || h->abi_minor<6 || !h->log || !h->target_image ||
        !h->register_tick || !h->unregister_tick || !h->invoke_native || !h->register_hud || !h->unregister_hud) return VISE_ERR_ABI_MISMATCH;
-    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.1",5},{"Custom",6}};
+    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.2",5},{"Custom",6}};
     api=h;
     vise_target_image_info_v1 im{};im.size=sizeof im;
     if(h->target_image(h->ctx,&im)!=VISE_OK || !image_is_1021(im)) {
@@ -1857,7 +1946,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
        h->resolve_native_name(h->ctx,{"VISE::_GET_OUTFIT_COLLECTION_ITEM",33},&itemAt)!=VISE_OK) {loadSet=0;note("nobody can be dressed by the mod itself",VISE_LOG_WARN);}
     if(h->register_hud(h->ctx,draw,nullptr,&hudId)!=VISE_OK) {hudId={};note("no overlay, so no editor",VISE_LOG_WARN);}
     h->register_tick(h->ctx,tick,nullptr,&tickId);
-    note("1.0.1 ready");
+    note("1.0.2 ready");
     return VISE_OK;
 }
 // all_salons calls this when every tattoo is to go, so these do not come back by themselves.
