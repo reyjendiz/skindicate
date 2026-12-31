@@ -9,12 +9,13 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS","1") # each picture has a process o
 import numpy as np
 from PIL import Image,ImageFilter,ImageDraw,ImageFont
 from ink import ink
-from soft import tone
+from soft import tone,blur
 ROOT=os.path.dirname(HERE); GAME=os.path.dirname(ROOT)
 NEXT=os.path.isdir(os.path.join(GAME,'plugins'))                # the public layout: <loader>/Skindicate next to <loader>/plugins
 OUT=os.environ.get('TATTOO_OUT') or os.path.join(GAME,*(() if NEXT else ('VODKA Shared',)),'mods','textures','my-tattoos')
 INPOOL=os.path.join('data','ttdb','peds','decorations_2_3.ttpf'); POOL=os.path.join(GAME,'Game',INPOOL)
 VIEWS=['Спина','Перед','Ноги сзади','Ноги спереди','Руки']; LOOSE='Без места'; BODY='Всё тело'; WHO=('Люсия','Джейсон'); ASIS='Без места (как есть)'; KINDS=('.png','.webp','.jpg','.jpeg','.bmp'); LOOK=4; EN=bool(os.environ.get('TATTOO_EN')) or FROZEN and __import__('ctypes').windll.kernel32.GetUserDefaultUILanguage()&0x3ff not in (0x19,0x22) # EN
+BODY_LOOK=2                                              # goes up when whole bodies are cut in a new way: those made before are made again
 LIVE='live' in sys.argv[1:]                                     # started by the menu itself while the game may run: new ones are only added, nothing goes
 SPARES=40                                                      # places for pictures that come while the game runs, 1.4 MB each
 NEVER=set(open(os.path.join(HERE,'never.txt')).read().split()) if os.path.isfile(os.path.join(HERE,'never.txt')) else set() # SHA-1 of pictures that are never made into a tattoo
@@ -116,24 +117,48 @@ def on_body(path): # one drawing over the whole body, on "Тело ….png": cut
     def times(q,f,n):
         for _ in range(n): q=q.filter(f)
         return q
-    near=lambda f:np.asarray(times(T,f,6),float)+shift
+    near=lambda f:np.asarray(times(T.resize((W//2,H//2),Image.NEAREST),f,3).resize((W,H),Image.NEAREST),float)+shift
     small=lambda m:Image.fromarray((m*255).astype('uint8')).resize((W//2,H//2),Image.BOX).point(lambda v:255*(v>127)); deep=np.asarray(times(small(body),ImageFilter.MinFilter(3),12)); own=Image.fromarray(np.maximum(np.asarray(small(c.min(2)<244)),deep))
-    body=np.asarray(times(own,ImageFilter.MinFilter(3),5).filter(ImageFilter.GaussianBlur(1)).resize((W,H),Image.BILINEAR),float)/255*body # the outline as it was drawn anew is no tattoo either
+    body=np.asarray(times(own,ImageFilter.MinFilter(3),4).filter(ImageFilter.GaussianBlur(1)).resize((W,H),Image.BILINEAR),float)/255*body # the outline as it was drawn anew is no tattoo either
     dark=(near(ImageFilter.MinFilter(3))-c).max(2); light=(c-near(ImageFilter.MaxFilter(3))).max(2); op=((np.maximum(dark,light)-24)/70).clip(0,1)*body; grey=(np.ptp(c,axis=2)[op>.4]>45).mean()<.03 if (op>.4).any() else True
-    if grey: op=((dark-24)/70).clip(0,1)*body                       # white in a black and white drawing is bare skin
-    M=np.load(os.path.join(HERE,'body_map.npz')); out=[]
+    if grey: op=((dark-16)/165).clip(0,1)**.85*body                 # white in a black and white drawing is bare skin; its shades stay shades
+    q=np.asarray(Image.fromarray((op*255).astype('uint8')).resize((768,512),Image.BOX).filter(ImageFilter.MaxFilter(7)))>50; lab=pieces(q); k=np.bincount(lab.ravel())[lab] # specks with nothing round them: rests of the outline
+    op=op*(np.asarray(Image.fromarray(((q&(k<130))*255).astype('uint8')).resize((W,H)))<128)
+    M=np.load(os.path.join(HERE,'body_map.npz')); field=lambda n,by:np.cumsum(M[f'{who}_{n}'],1,'uint16').astype('float32')/by; out=[]
+    def take(A,x,y,back): # the drawing at places of one figure's half of the sheet; the back's is a mirror image
+        x=(W-x if back else x)-.5; y=y-.5; x,y=x.clip(0,W-1.01),y.clip(0,H-1.01); x0,y0=x.astype(int),y.astype(int); fx,fy=x-x0,y-y0
+        return A[y0,x0]*(1-fx)*(1-fy)+A[y0,x0+1]*fx*(1-fy)+A[y0+1,x0]*(1-fx)*fy+A[y0+1,x0+1]*fx*fy
+    past=float(M['past']); along=M[f'{who}_along']/127*float(M['row']); cut,move=seam(op,field('strip',16),M[f'{who}_have'],along,take); n=np.arange(len(cut))
     for k in range(8):
-        xy=M[f'{who}_{k}_xy'].astype('float32')/65535*(W,H); wt=np.asarray(Image.fromarray(M[f'{who}_{k}_w']).resize((1024,1024),Image.BILINEAR),float)/255; q=[]
-        for j in (0,1): # between the map's points, except where it goes over from one figure to the other
-            f=Image.fromarray(xy[...,j].astype('float32')); a,n=(np.asarray(f.resize((1024,1024),m)) for m in (Image.BILINEAR,Image.NEAREST)); q.append(np.where(np.abs(a-n)>40,n,a)-.5)
-        x,y=q[0].clip(0,W-1.01),q[1].clip(0,H-1.01); x0,y0=x.astype(int),y.astype(int); fx,fy=x-x0,y-y0
-        take=lambda A:A[y0,x0]*(1-fx)*(1-fy)+A[y0,x0+1]*fx*(1-fy)+A[y0+1,x0]*(1-fx)*fy+A[y0+1,x0+1]*fx*fy
-        A=take(op)*wt
-        if (A>.3).mean()<.0004: continue
-        out.append((colours(A,[take(c[...,i]*op)*wt for i in range(3)],grey),tuple(map(float,M[f'{who}_{k}_rect'][1:])),VIEWS[int(M[f'{who}_{k}_rect'][0])]))
+        def big(A): # between the map's points, except where it jumps
+            f=Image.fromarray(A); a,n=(np.asarray(f.resize((1024,1024),m)) for m in (Image.BILINEAR,Image.NEAREST)); return np.where(np.abs(a-n)>(np.ptp(A)*.013),n,a)
+        xy=field(f'{k}_xy',16); f0,f1,b0,b1=(big(xy[...,j]) for j in range(4)); c_=big(field(f'{k}_side',30000)-1); row=big(field(f'{k}_row',8)); wt=np.asarray(Image.fromarray(M[f'{who}_{k}_w']).resize((1024,1024),Image.BILINEAR),float)/255
+        on=lambda v:np.interp(row,n,v); d=on(move)*np.asarray(Image.fromarray(M[f'{who}_{k}_go']).resize((1024,1024),Image.BILINEAR),float)/255; dx,dy=d*on(along[:,0]),d*on(along[:,1]); f0,f1,b0,b1=f0+dx,f1+dy,b0-dx,b1-dy
+        t=((c_/past-on(cut))/.16+.5).clip(0,1); t=np.where(c_>=past,1,np.where(c_<=-past,0,t)); both=lambda A:take(A,f0,f1,0)*t+take(A,b0,b1,1)*(1-t)
+        A=both(op); q=np.asarray(colours(A,None if grey else [both(c[...,i]*op) for i in range(3)],grey,shades)).copy(); a=q[...,3]/255; q[...,3]=((1-(1-a)**wt)*255).round() # two pictures over each other make the whole again
+        if (q[...,3]>70).mean()<.0004: continue
+        out.append((Image.fromarray(q),tuple(map(float,M[f'{who}_{k}_rect'][1:])),VIEWS[int(M[f'{who}_{k}_rect'][0])]))
     if not out: raise Bad('nothing is drawn on it' if EN else 'на картинке ничего не нарисовано')
     return out
-def colours(A,c,grey): # c: the colours times how solid they are
+def path(e,turn): # the cheapest way through the rows of e, at most one place aside from row to row
+    n,m=e.shape; go=np.empty((n,m),int); s=e[0]
+    for i in range(1,n):
+        three=np.stack([np.r_[9e9,s[:-1]]+turn,s,np.r_[s[1:],9e9]+turn]); j=three.argmin(0); go[i]=np.arange(m)+j-1; s=three.min(0)+e[i]
+    way=np.empty(n,int); way[-1]=s.argmin()
+    for i in range(n-1,0,-1): way[i-1]=go[i,way[i]]
+    return way
+def even(v,r): return np.convolve(np.pad(v,r,'edge'),np.ones(2*r+1)/(2*r+1),'valid')
+def seam(op,strip,have,along,take): # along the outline of the figure, where front and back both have a drawing: how far to move them along it so that their lines meet, and then the line on which they differ least
+    q=np.asarray(Image.fromarray((op*255).astype('uint8')).filter(ImageFilter.GaussianBlur(3)),float)/255; n,m,_=strip.shape
+    F=lambda d:take(q,strip[...,0]+d*along[:,:1],strip[...,1]+d*along[:,1:],0); B=lambda d:take(q,strip[...,2]-d*along[:,:1],strip[...,3]-d*along[:,1:],1); mid=slice(m//4,m-m//4)
+    D=np.arange(-9,9.01,.5); e=np.stack([np.abs(F(d)-B(d))[:,mid].mean(1)*have for d in D],1); e=np.stack([even(e[:,j],2) for j in range(len(D))],1)+.004*np.abs(D)
+    move=even(D[path(e,.12)],4); d=move[:,None]
+    e=np.abs(F(d)-B(d))*have[:,None]+.03*np.abs(np.linspace(-1,1,m)); e[:,:2]=e[:,-2:]=9
+    return even(path(e,.02)/(m-1)*2-1,5),move
+def shades(a): # of a drawing with shades of its own, over the whole body: they stay as they are, only a little spread under the skin
+    return np.maximum(a*.85,.2*blur(a,4))
+def colours(A,c,grey,ton=None): # c: the colours times how solid they are
+    if grey and ton: o=np.empty((1024,1024,4),'uint8'); o[...,:3]=(34,46,58); o[...,3]=(ton(A)*255).round(); return Image.fromarray(o)
     if grey: return tone(A)
     o=np.empty((1024,1024,4),'uint8'); o[...,3]=A*.88*255
     for k in range(3): o[...,k]=(c[k]/np.maximum(A,.02)).clip(0,255)
@@ -174,7 +199,7 @@ def convert(job):
             m=re.search(r'key 0x([0-9A-F]{16})',said.getvalue())
             if bad or not m or int(m[1],16)&3!=2: raise Bad(('the game file could not be made: ' if EN else 'игровой файл не собрался: ')+str(bad or said.getvalue())[-300:])
             key=m[1]; open(os.path.join(OUT,key+'.rgba'),'wb').write(q.resize((384,384),Image.LANCZOS).tobytes())
-            made.append(dict(file=key_name,key=key,view=VIEWS.index(view_) if view_ in VIEWS else -1,rect=rect,name=name))
+            made.append(dict(file=key_name,key=key,view=VIEWS.index(view_) if view_ in VIEWS else -1,rect=rect,name=name)|({'body':BODY_LOOK} if own else {}))
         return made
     except Bad as e: return f'{view} / {os.path.basename(path)}: {e}'
     except Exception as e: return f'{view} / {os.path.basename(path)}: '+(f'could not be opened ({e})' if EN else f'не открылась ({e})')
@@ -229,6 +254,7 @@ def main():
                 if hashlib.sha1(open(p,'rb').read()).hexdigest() in NEVER: print('Not added:' if EN else 'Не добавляю:',os.path.basename(p)); continue
                 name=re.sub(r'\s+',' ',os.path.splitext(os.path.basename(p))[0]).strip(); jobs.append((p,v,name,'mt_'+hashlib.sha1(open(p,'rb').read()+(f'{v}|{LOOK}'+'|4'*(v=='Руки')).encode()).hexdigest()[:12]))
     have={k for k,l in old.items() if all(os.path.isfile(os.path.join(OUT,f)) for t in l for f in (t['file']+'.dgtex',t['file']+'.png',t['key']+'.rgba'))}
+    again={k for k in have if not LIVE and len({t['view'] for t in old[k]})>1 and any(t.get('body')!=BODY_LOOK for t in old[k])}; have-=again # a whole body cut the old way is cut anew, under the same names: a worn one stays on
     todo={j[3]:j for j in jobs if j[3] not in have}
     if todo: print('Pictures to prepare:' if EN else 'Готовлю картинок:',len(todo))
     made={}
@@ -238,6 +264,7 @@ def main():
     for p,v,name,k in jobs:
         if k in seen: continue
         seen.add(k); t=made.get(k) or old[k]
+        if isinstance(t,str) and k in again: bad.append(t); t=old[k] # the old one is better than none
         if isinstance(t,str): bad.append(t)
         else:
             if len(t)>1 and any(i['name']==name and i['view']>=0 for i in items) and v in (BODY,LOOSE): name+=' (full body)' if EN else ' (всё тело)' # the menu puts one name together

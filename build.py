@@ -1,7 +1,7 @@
 # Builds everything into dist/: the plugin, the window program, the picture tool, the portable zip and the installer.
 # Needs: Visual Studio 2022 (C++), Python 3.12 with pillow, numpy and pyinstaller, Inno Setup 6.
 import glob,hashlib,os,shutil,subprocess,sys
-V='1.0.2'; R=os.path.dirname(os.path.abspath(__file__)); os.chdir(R)
+V='1.0.3'; R=os.path.dirname(os.path.abspath(__file__)); os.chdir(R)
 O='build'; S='build/stage'; D='dist'
 def run(*a,**k): print('>',' '.join(map(str,a))[:110],flush=True); subprocess.run(a,check=True,**k)
 def first(*p): return next((x for q in p for x in glob.glob(os.path.expandvars(q))),None)

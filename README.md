@@ -23,14 +23,14 @@ Your own tattoos in the game, for Lucia and Jason. PC, runs on the mod loader [V
 
 Close the game first. Single player, game build 1.0.2.1.
 
-**Setup (easier).** Download `Skindicate-1.0.2-Setup.exe` from [releases](https://github.com/reyjendiz/skindicate/releases/latest) and run it.
+**Setup (easier).** Download `Skindicate-1.0.3-Setup.exe` from [releases](https://github.com/reyjendiz/skindicate/releases/latest) and run it.
 
 1. Choose the folder of your launcher, the one with `tequila.exe`, `vodka.exe` or another loader.
 2. Press Next. If the mod loader [VISE](https://github.com/letilav0/VISE) is missing or old, the setup downloads the official 1.2.2 and installs it.
 3. Wait while the tattoos are prepared, 1 to 4 minutes.
 4. Start the game and press T.
 
-**Portable.** Install VISE 1.2.2 or newer yourself, unpack `Skindicate-1.0.2-portable.zip` into the folder of the launcher (where `vise_core.dll` is), run `Skindicate\Add to game.cmd`, then start the game and press T.
+**Portable.** Install VISE 1.2.2 or newer yourself, unpack `Skindicate-1.0.3-portable.zip` into the folder of the launcher (where `vise_core.dll` is), run `Skindicate\Add to game.cmd`, then start the game and press T.
 
 Windows may say that the publisher is unknown, because the files are not signed. Their SHA-256 are in `SHA256SUMS.txt`, the whole source is here.
 
@@ -88,14 +88,14 @@ Windows settings, Apps, Skindicate. Your own pictures stay. VISE stays too, othe
 
 Сначала закрой игру. Одиночная игра, версия 1.0.2.1.
 
-**Установщик (проще).** Скачай `Skindicate-1.0.2-Setup.exe` из [релизов](https://github.com/reyjendiz/skindicate/releases/latest) и запусти.
+**Установщик (проще).** Скачай `Skindicate-1.0.3-Setup.exe` из [релизов](https://github.com/reyjendiz/skindicate/releases/latest) и запусти.
 
 1. Выбери папку лаунчера, в которой лежит `tequila.exe`, `vodka.exe` или другой загрузчик.
 2. Жми «Далее». Если загрузчика модов [VISE](https://github.com/letilav0/VISE) нет или он старый, установщик сам скачает официальный 1.2.2 и поставит.
 3. Подожди, пока готовятся тату, от 1 до 4 минут.
 4. Запусти игру и нажми T.
 
-**Портативная.** Поставь VISE 1.2.2 или новее, распакуй `Skindicate-1.0.2-portable.zip` в папку лаунчера (где `vise_core.dll`), запусти `Skindicate\Add to game.cmd`, потом игру, и нажми T.
+**Портативная.** Поставь VISE 1.2.2 или новее, распакуй `Skindicate-1.0.3-portable.zip` в папку лаунчера (где `vise_core.dll`), запусти `Skindicate\Add to game.cmd`, потом игру, и нажми T.
 
 Windows может написать, что издатель неизвестен: файлы не подписаны. Их SHA-256 лежат в `SHA256SUMS.txt`, весь код здесь.
 

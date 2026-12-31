@@ -60,7 +60,7 @@ struct View { std::string name; int gw,gh,fw,fh; std::vector<Cell> cells; float 
 struct Picture { Q key; int view; float x,y,w,h; std::string name; std::vector<uint8_t> small,tiny; bool fresh=false; }; // fresh: came while the game runs
 constexpr int side=384,small=128;                             // of a picture's preview, large and for the row
 std::vector<View> views;
-constexpr size_t mostPictures=400;                            // reserved at once: one more may come while others read them
+constexpr size_t mostPictures=1000;                           // reserved at once: one more may come while others read them
 std::vector<Picture> pictures;
 struct Item { std::string name; std::vector<int> pics; bool set; }; // what the row shows: one picture, both arms of one, or all of one name for the whole body
 std::vector<Item> shelf;
@@ -1934,7 +1934,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
     using namespace mine;
     if(!h || !info || h->abi_major!=1 || h->abi_minor<6 || !h->log || !h->target_image ||
        !h->register_tick || !h->unregister_tick || !h->invoke_native || !h->register_hud || !h->unregister_hud) return VISE_ERR_ABI_MISMATCH;
-    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.2",5},{"Custom",6}};
+    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.3",5},{"Custom",6}};
     api=h;
     vise_target_image_info_v1 im{};im.size=sizeof im;
     if(h->target_image(h->ctx,&im)!=VISE_OK || !image_is_1021(im)) {
@@ -1946,7 +1946,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
        h->resolve_native_name(h->ctx,{"VISE::_GET_OUTFIT_COLLECTION_ITEM",33},&itemAt)!=VISE_OK) {loadSet=0;note("nobody can be dressed by the mod itself",VISE_LOG_WARN);}
     if(h->register_hud(h->ctx,draw,nullptr,&hudId)!=VISE_OK) {hudId={};note("no overlay, so no editor",VISE_LOG_WARN);}
     h->register_tick(h->ctx,tick,nullptr,&tickId);
-    note("1.0.2 ready");
+    note("1.0.3 ready");
     return VISE_OK;
 }
 // all_salons calls this when every tattoo is to go, so these do not come back by themselves.
