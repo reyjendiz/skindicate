@@ -57,7 +57,7 @@ const char* tr(const char* ru,const char* en) {return english?en:ru;}
 struct Cell { uint8_t piece,sheet,tile,zero; float u,v; };
 static_assert(sizeof(Cell)==12);
 struct View { std::string name; int gw,gh,fw,fh; std::vector<Cell> cells; float tall() const {return float(gh)/float(gw);} };
-struct Picture { Q key; int view; float x,y,w,h; std::string name; std::vector<uint8_t> small,tiny; bool fresh=false; }; // fresh: came while the game runs
+struct Picture { Q key; int view; float x,y,w,h; std::string name; std::vector<uint8_t> small,tiny; bool fresh=false; std::string whole; Q grey=0; }; // fresh: came while the game runs; whole: the same for all pieces cut from one drawing over the whole body, they are one tattoo; grey: its copy in black and white, a coloured one has it
 constexpr int side=384,small=128;                             // of a picture's preview, large and for the row
 std::vector<View> views;
 constexpr size_t mostPictures=1000;                           // reserved at once: one more may come while others read them
@@ -73,12 +73,17 @@ void arrange() {
     shelf.clear();std::vector<Item> one;
     for(int i=0;i<int(pictures.size());i++) {
         const Picture& p=pictures[size_t(i)];
-        auto in=[&](std::vector<Item>& l,bool view){for(auto& t:l) {const Picture& q=pictures[size_t(t.pics[0])];if(p.view>=0 && q.view>=0 && q.name==p.name && (!view || q.view==p.view)) {t.pics.push_back(i);return;}}l.push_back({p.name,{i},false});};
+        if(!p.whole.empty()) {
+            const auto o=std::find_if(shelf.begin(),shelf.end(),[&](auto& t){return pictures[size_t(t.pics[0])].whole==p.whole;});
+            if(o==shelf.end()) shelf.push_back({p.name,{i},true});else o->pics.push_back(i);
+            continue;
+        }
+        auto in=[&](std::vector<Item>& l,bool view){for(auto& t:l) {const Picture& q=pictures[size_t(t.pics[0])];if(q.whole.empty() && p.view>=0 && q.view>=0 && q.name==p.name && (!view || q.view==p.view)) {t.pics.push_back(i);return;}}l.push_back({p.name,{i},false});};
         in(shelf,false);in(one,true);
     }
-    std::erase_if(shelf,[](auto& t){for(int i:t.pics) if(pictures[size_t(i)].view!=pictures[size_t(t.pics[0])].view) return false;return true;});
+    std::erase_if(shelf,[](auto& t){if(t.set) return false;for(int i:t.pics) if(pictures[size_t(i)].view!=pictures[size_t(t.pics[0])].view) return false;return true;});
     for(auto& t:shelf) t.set=true;
-    for(auto& t:one) {if(pictures[size_t(t.pics[0])].view>=0 && std::any_of(shelf.begin(),shelf.end(),[&](auto& s){return s.set && s.name==t.name;})) t.name=t.name+": "+viewName(views[size_t(pictures[size_t(t.pics[0])].view)].name);}
+    for(auto& t:one) {if(pictures[size_t(t.pics[0])].view>=0 && std::any_of(shelf.begin(),shelf.end(),[&](auto& s){return s.set && s.name==t.name && pictures[size_t(s.pics[0])].whole.empty();})) t.name=t.name+": "+viewName(views[size_t(pictures[size_t(t.pics[0])].view)].name);}
     shelf.insert(shelf.end(),one.begin(),one.end());
     std::stable_partition(shelf.begin(),shelf.end(),[](const Item& t){return pictures[size_t(t.pics[0])].fresh;});
 }
@@ -92,9 +97,13 @@ std::wstring own(const wchar_t* end) {                        // a file next to 
     GetModuleFileNameW(self,p,MAX_PATH);
     std::wstring s=p;return s.substr(0,s.find_last_of(L'\\')+1)+end;
 }
+// Something else, say a virus scanner, may hold a file for a moment.
+FILE* openFile(const std::wstring& p,const wchar_t* mode) {
+    for(int k=0;;k++) {FILE* f{};const errno_t e=_wfopen_s(&f,p.c_str(),mode);if(!e && f) return f;if(e==ENOENT || k==10) return nullptr;Sleep(15);}
+}
 bool readFile(const std::wstring& p,std::vector<uint8_t>& b,size_t most) {
-    FILE* f{};b.clear();
-    if(_wfopen_s(&f,p.c_str(),L"rb") || !f) return false;
+    b.clear();FILE* const f=openFile(p,L"rb");
+    if(!f) return false;
     fseek(f,0,SEEK_END);const long n=ftell(f);rewind(f);
     bool ok=n>=0 && size_t(n)<=most;
     if(ok) {b.resize(size_t(n));ok=fread(b.data(),1,b.size(),f)==b.size();}
@@ -164,7 +173,7 @@ bool readRow(char* s,Picture& p) { // a line of list.txt with its preview
     if(sscanf_s(s,"%llx\t%d\t%f\t%f\t%f\t%f\t%n",&p.key,&p.view,&p.x,&p.y,&p.w,&p.h,&used)<6 || !used || (p.key&3)!=2 || p.view<-1 || p.view>=int(views.size())) return false;
     if(p.view<0) {if(!within(p.w,.02f,2) || !within(p.h,.02f,2)) p.w=p.h=.35f;}
     else if(!within(p.x,-1,2) || !within(p.y,-1,3) || !within(p.w,.005f,4) || !within(p.h,.005f,4)) return false;
-    p.name=s+used;
+    p.name=s+used;if(const size_t tab=p.name.find('\t');tab!=std::string::npos) {p.whole=p.name.substr(tab+1);p.name.resize(tab);}
     wchar_t n[40];swprintf_s(n,L"%016llX.rgba",p.key);
     if(!readFile(shelfDir+n,p.small,side*side*4) || p.small.size()!=side*side*4) return false;
     p.tiny.resize(small*small*4);
@@ -174,8 +183,8 @@ bool readRow(char* s,Picture& p) { // a line of list.txt with its preview
     }
     return true;
 }
-template<class F> bool eachRow(F f) { // the lines of list.txt
-    FILE* file{};if(_wfopen_s(&file,(shelfDir+L"list.txt").c_str(),L"rb") || !file) return false;
+template<class F> bool eachRow(F f,const wchar_t* name=L"list.txt") { // the lines of list.txt
+    FILE* const file=openFile(shelfDir+name,L"rb");if(!file) return false;
     char line[600];
     while(fgets(line,sizeof line,file)) {char* s=line;if(!strncmp(s,"\xEF\xBB\xBF",3)) s+=3;s[strcspn(s,"\r\n")]=0;if(*s) f(s);}
     fclose(file);return true;
@@ -224,14 +233,18 @@ int load() { // how many pictures; anything broken is left out
     if(!readFile(d+L"body_jason.bin",b,1<<26) || !readBody(b,bodies[1]) || bodies[1].wide.size()!=views.size()) {bodies[1]={};note("no figure of Jason (body_jason.bin), hers is shown for him",VISE_LOG_WARN);}
     int bad=0;
     if(!eachRow([&](char* s){Picture p;if(pictures.size()>=mostPictures) return;if(readRow(s,p)) pictures.push_back(std::move(p));else bad++;})) {note("no list of pictures (list.txt)",VISE_LOG_WARN);return 0;}
+    eachRow([](char* s){Q k,g;if(sscanf_s(s,"%llx\t%llx",&k,&g)==2 && (g&3)==2) for(Picture& p:pictures) if(p.key==k) p.grey=g;},L"grey.txt");
     arrange();
     char t[120];sprintf_s(t,"%zu pictures, %d left out, %zu body views",pictures.size(),bad,views.size());note(t);
     return int(pictures.size());
 }
 const Picture* find(Q key) {for(auto& p:pictures) if(p.key==key) return &p;return nullptr;}
+bool together_(Q a,Q b) {const Picture *p=find(a),*q=find(b);return p && q && !p->whole.empty() && p->whole==q->whole;} // pieces of one tattoo
 
 // --- a tattoo's place on a view -> its matrices on the skin sheets ---
-struct Worn { Q key; int view; float x,y,w,h,turn; bool off=false; bool operator==(const Worn&) const=default; };
+struct Worn { Q key; int view; float x,y,w,h,turn; bool off=false,grey=false; int fade=0; bool operator==(const Worn&) const=default; }; // fade: of 100, how much of the skin shows through
+constexpr int fadeMost=90;
+Q picOf(const Worn& t) {const Picture* p=t.grey?find(t.key):nullptr;return p && p->grey?p->grey:t.key;} // what the game is to show of it
 struct Fit { U sheet,pieces; float m[6],lo=-99,hi=99,up=-9,down=9; bool cap=false,more=false; }; // more: past the cut of a leg, see oneLegParts(); lo, hi, up, down: the part of the sheet it is drawn on; cap: on the shoulder, see shoulder()
                                      // tu=u*m0+v*m2+m4, tv=u*m1+v*m3+m5
 // The picture's own coordinates (0..1 inside) of a point of the view.
@@ -404,7 +417,8 @@ std::vector<Fit> fit(const View& v,const Worn& t) {
 
 // --- the borrowed tattoos' records: the picture each draws and its place ---
 struct Frame { Q at; U k; }; // where the game keeps a place's frame, k: which of the slot's places
-struct Slot { std::vector<Q> pics,places; std::vector<Frame> frames; bool plainPic=true,plainPlace=true,sold=false; bool ready() const {return !pics.empty();} } slots[slotCount];
+struct Ink3 { U ink[3]; float op; };
+struct Slot { std::vector<Q> pics,places; std::vector<Frame> frames; std::vector<Ink3> inks; bool plainPic=true,sold=false; bool ready() const {return !pics.empty();} } slots[slotCount];
 const Stock& own1() {for(auto& s:stock) if(s.item==first) return s;return stock[0];} // seen in the game drawing a picture in its own colours
 // k: at the picture's key
 bool isPicture(const uint8_t* k,const Stock& s) {
@@ -465,7 +479,7 @@ int search() { // how many slots can be used
                     } else if(o+0x108<=got && isPlace(&b[o],stock[i])) {
                         slots[i].places.push_back(q);
                         if(lined(i)) for(int l=0;l<4;l++) lines&=!memcmp(&b[o+0x48+16*size_t(l)],noLines,16);
-                        slots[i].plainPlace&=!memcmp(&b[o+0x3C],stock[i].ink,12) && close(at<float>(Q(&b[o]),0xCC),stock[i].op);
+                        Ink3 own;memcpy(own.ink,&b[o+0x3C],12);own.op=at<float>(Q(&b[o]),0xCC);slots[i].inks.push_back(own); // each place's own colours: the two of one tattoo may differ a little
                     }
                     break;
                 }
@@ -492,22 +506,23 @@ bool put(Q p,const void* v,size_t n) {
 std::vector<int> veiled;                                      // slots that show nothing for now, see veil()
 std::mutex spareLock;std::vector<std::pair<Q,Q>> spareOf;       // a picture that came while the game runs, and the spare one of the game's list that shows it till the next start
 Q inGame(Q key) {std::lock_guard g(spareLock);for(auto& p:spareOf) if(p.first==key) return p.second;return key;}
-bool write(int i,Q key,const float* m,const Stock& like,const Fit* part=nullptr) {
+bool write(int i,Q key,const float* m,const Stock& like,const Fit* part=nullptr,int fade=0) {
     key=inGame(key);
     std::erase(veiled,i);
-    const Slot& s=slots[i];bool ok=s.ready();
+    const Slot& s=slots[i];bool ok=s.ready();const float op=like.op*float(100-fade)/100;
     for(Q p:s.pics) {
         ok&=put(p,&key,8) && put(p+0x24,&like.flags,4) && put(p+0x30,&like.a,8);
         if(s.plainPic) ok&=put(p+8,like.tint,28);
     }
-    for(Q p:s.places) {
+    for(size_t n=0;n<s.places.size();n++) {
+        const Q p=s.places[n];const bool back=key==stock[i].key;
         for(int c=0;c<6;c+=2) ok&=put(p+0xD8+4*size_t(cell[c]),m+c,8);
         if(lined(i) && lines) {
             const float a=part?part->lo:0,b=part?part->hi:0,c=part?part->up:0,d=part?part->down:0,q[4][4]={{b,c,a,c},{b,d,b,c},{a,d,b,d},{a,c,a,d}};
             for(int l=0;l<4;l++) ok&=put(p+0x48+16*size_t(l),part && (part->hi<99 || part->lo>-99)?q[l]:noLines,16);
         }
         ok&=put(p,&key,8);
-        if(s.plainPlace) ok&=put(p+0x3C,like.ink,12) && put(p+0xCC,&like.op,4);
+        ok&=put(p+0x3C,back?s.inks[n].ink:like.ink,12) && put(p+0xCC,back?&s.inks[n].op:&op,4);
     }
     for(const Frame& f:s.frames) {const float* v=key==stock[i].key?stock[i].frames[f.k].m:window(i,part);for(int c=0;c<4;c++) ok&=put(f.at+0x20+4*size_t(corner[c]),v+c,4);}
     return ok;
@@ -603,6 +618,7 @@ U readHer(const Pair& p) { // a copy of all she wears, to be freed by the caller
     ask(freeSet,{set});return 0;
 }
 bool onHer(U item) {return std::find(body_.begin(),body_.end(),item)!=body_.end();}
+std::vector<char> painted(slotCount);                         // places given another picture while on her: the game keeps the old one on the skin until she has been without the item once
 
 // --- what is worn; only the game's script thread gets here ---
 struct Put { Worn t; std::vector<int> slots; };
@@ -615,18 +631,18 @@ std::vector<int> later;                                       // slots to put on
 Q again{};
 std::vector<U> once;                                          // every item borrowed since the start, and those of the file
 Q dressFrom{},dressTill{},dressEnd{};U dressSet{};Pair dressAsk{};int dressed{};
-Q steady{},redone{};int tries{};bool started{};
+Q steady{},redone{};int tries{};bool started{},calm{};           // calm: the look has been as it should since the load
 std::vector<std::vector<Worn>> past;                          // the list before each change, for the step back; stays when the editor closes
 // All of the above is of one person; the other one's waits here.
 struct Rest {
     std::vector<Put> on;std::vector<Worn> want,saved;std::vector<std::string> unknown;std::vector<std::vector<int>> places;std::vector<U> ours,once;std::vector<int> later;std::vector<std::vector<Worn>> past;
-    Q again,dressFrom,dressTill,dressEnd,steady,redone;U dressSet;Pair dressAsk;int dressed,tries;bool started;Look seen;
+    Q again,dressFrom,dressTill,dressEnd,steady,redone;U dressSet;Pair dressAsk;int dressed,tries;bool started,calm;Look seen;
 } rest{};
 void as(int who) {
     if(who==me) return;
     me=who;auto x=[](auto& a,auto& b){std::swap(a,b);};
     x(on,rest.on);x(want,rest.want);x(saved,rest.saved);x(unknown,rest.unknown);x(places,rest.places);x(ours,rest.ours);x(once,rest.once);x(later,rest.later);x(past,rest.past);
-    x(again,rest.again);x(dressFrom,rest.dressFrom);x(dressTill,rest.dressTill);x(dressEnd,rest.dressEnd);x(steady,rest.steady);x(redone,rest.redone);x(dressSet,rest.dressSet);x(dressAsk,rest.dressAsk);x(dressed,rest.dressed);x(tries,rest.tries);x(started,rest.started);x(seen,rest.seen);
+    x(again,rest.again);x(dressFrom,rest.dressFrom);x(dressTill,rest.dressTill);x(dressEnd,rest.dressEnd);x(steady,rest.steady);x(redone,rest.redone);x(dressSet,rest.dressSet);x(dressAsk,rest.dressAsk);x(dressed,rest.dressed);x(tries,rest.tries);x(started,rest.started);x(calm,rest.calm);x(seen,rest.seen);
 }
 std::atomic<float> panelX{},panelY{};                         // how far the menu was moved from its first place, in its own units
 void endDress() {if(dressSet) ask(freeSet,{dressSet});dressSet=0;dressAsk={};}
@@ -641,25 +657,41 @@ void keepOne(FILE* f) {
         fprintf(f,"%stattoo %016llX %d %.5f %.5f %.5f %.5f %.5f",who,w.key,w.view,w.x,w.y,w.w,w.h,w.turn);
         if(w.off) fputs(" off",f);                            // a version before 0.6 puts it on
         for(auto& o:on) if(o.t==w) {for(int i:o.slots) fprintf(f," %08X",stock[i].item);break;} // for early()
+        if(w.grey || w.fade) fprintf(f," look %d %d",int(w.grey),w.fade); // the last: a version before 1.0.8 stops reading here
         fputc('\n',f);
     }
     for(auto& l:unknown) fprintf(f,"%s%s\n",who,l.c_str());
     for(U i:ours) fprintf(f,"%sborrowed %08X\n",who,i);
 }
 void keep() {
-    const std::wstring p=own(L"my_tattoo_worn.txt"),t=p+L".new";FILE* f{};
-    if(_wfopen_s(&f,t.c_str(),L"w") || !f) {note("the tattoos could not be saved to the file",VISE_LOG_WARN);return;}
+    const std::wstring p=own(L"my_tattoo_worn.txt"),t=p+L".new";FILE* const f=openFile(t,L"w");
+    if(!f) {note("the tattoos could not be saved to the file",VISE_LOG_WARN);return;}
     const int was=me;for(int i:{0,1}) {as(i);keepOne(f);}as(was);
     fprintf(f,"panel %.1f %.1f\nlang %s\nlive %d\n",panelX.load(),panelY.load(),english?"en":"ru",int(beside));
-    const bool ok=!ferror(f);
-    if(fclose(f) || !ok || !MoveFileExW(t.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING)) note("the tattoos could not be saved to the file",VISE_LOG_WARN);
+    bool ok=!ferror(f);ok&=!fclose(f);
+    for(int k=0;ok && !MoveFileExW(t.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING);k++) {ok=k<10;Sleep(15);}
+    if(!ok) note("the tattoos could not be saved to the file",VISE_LOG_WARN);
 }
 bool sane(const Worn& w) {
     return find(w.key) && w.view>=0 && w.view<int(views.size()) && within(w.x,-1,2) && within(w.y,-1,3) && within(w.w,.005f,4) && within(w.h,.005f,4) && within(w.turn,-7,7);
 }
+// Whole-body tattoos had no picture for the head before 1.0.4: where all the rest of one is worn, that comes too.
+void headToo() {
+    for(const Item& t:shelf) if(t.set && !pictures[size_t(t.pics[0])].whole.empty()) {
+        const Picture* head_=nullptr;size_t last=0,n=0;
+        for(int i:t.pics) {
+            const Picture& p=pictures[size_t(i)];const auto o=std::find_if(saved.begin(),saved.end(),[&](const Worn& w){return w.key==p.key;});
+            if(o!=saved.end()) {n++;last=std::max(last,size_t(o-saved.begin()));} else if(p.view==5) head_=&p;
+        }
+        if(!head_ || !n || n+1!=t.pics.size() || saved.size()>=mostWorn) continue;
+        Worn w{head_->key,head_->view,head_->x,head_->y,head_->w,head_->h,0};w.off=saved[last].off;w.grey=saved[last].grey;w.fade=saved[last].fade;
+        saved.insert(saved.begin()+std::ptrdiff_t(last)+1,w);places.insert(places.begin()+std::ptrdiff_t(last)+1,std::vector<int>{});
+    }
+}
 void loadWorn() {
-    FILE* f{};char line[400];for(int i:{1,0}) {as(i);saved.clear();ours.clear();unknown.clear();places.clear();}
-    if(_wfopen_s(&f,own(L"my_tattoo_worn.txt").c_str(),L"r") || !f) {
+    char line[400];for(int i:{1,0}) {as(i);saved.clear();ours.clear();unknown.clear();places.clear();}
+    FILE* const f=openFile(own(L"my_tattoo_worn.txt"),L"r");
+    if(!f) {
         // Coming from 0.2: its one borrowed tattoo may be in the save.
         if(GetFileAttributesW(own(L"my_tattoo_spot.txt").c_str())!=INVALID_FILE_ATTRIBUTES) ours.push_back(first);
         return;
@@ -672,13 +704,15 @@ void loadWorn() {
         else if(sscanf_s(l,"borrowed %x",&u)==1) {if(!isOurs(u)) for(auto& s:stock) if(s.item==u) ours.push_back(u);}
         else if(sscanf_s(l,"tattoo %llx %d %f %f %f %f %f%n",&w.key,&w.view,&w.x,&w.y,&w.w,&w.h,&w.turn,&end)==7) {
             if(saved.size()<mostWorn && sane(w)) {
-                w.off=!strncmp(l+end," off",4);saved.push_back(w);places.emplace_back();
+                w.off=!strncmp(l+end," off",4);
+                if(int g,a;const char* s=strstr(l+end," look ")) if(sscanf_s(s," look %d %d",&g,&a)==2) {w.grey=g==1;w.fade=std::clamp(a,0,fadeMost);}
+                saved.push_back(w);places.emplace_back();
                 for(int n=0;sscanf_s(l+end,"%x%n",&u,&n)==1;end+=n) for(int i=0;i<slotCount;i++) if(stock[i].item==u) places.back().push_back(i);
             }
             else if(!find(w.key) && unknown.size()<50) {l[strcspn(l,"\r\n")]=0;unknown.push_back(l);}
         }
     }
-    fclose(f);arrange();for(int i:{1,0}) {as(i);once=ours;}
+    fclose(f);arrange();for(int i:{1,0}) {as(i);headToo();once=ours;}
 }
 // A saved game has the borrowed tattoos in it. They get their pictures before she is there, else she comes in with the game's own.
 void early() {
@@ -691,7 +725,7 @@ void early() {
             ok=k<places[w].size();if(!ok) break;
             const int i=places[w][k++];
             ok=stock[i].sheet==f.sheet && stock[i].pieces&left && !narrow(i) && slots[i].ready() && isOurs(stock[i].item) && !inUse(i) && !inUse(i,rest.on) && std::count(places[w].begin(),places[w].end(),i)==1;
-            if(ok) {left&=~stock[i].pieces;ok=write(i,saved[w].key,f.m,own1(),&f);p.slots.push_back(i);}
+            if(ok) {left&=~stock[i].pieces;ok=write(i,picOf(saved[w]),f.m,own1(),&f,saved[w].fade);p.slots.push_back(i);}
         }
         ok=ok && k==places[w].size();
         if(ok) on.push_back(std::move(p)); else for(int i:p.slots) giveBack(i);
@@ -715,7 +749,9 @@ void unveil(Q now) { // the salon needs them back
     as(was);
 }
 // One of the once borrowed that appears while playing, with all of the player's own still there, was bought in a salon.
+// A load may put back what was just taken off, and an outfit brings several at once: those were not bought.
 void bought() {
+    if(!calm || std::count_if(ours.begin(),ours.end(),[](U u){if(!now_.has(u)) return false;for(int i=0;i<slotCount;i++) if(stock[i].item==u && inUse(i)) return false;return true;})!=1) return;
     for(auto& p:on) for(int i:p.slots) if(!now_.has(stock[i].item)) return;
     if(std::erase_if(ours,[](U u){for(int i=0;i<slotCount;i++) if(stock[i].item==u) {
         if(!slots[i].sold || inUse(i) || !now_.has(u)) return false;
@@ -725,7 +761,7 @@ void bought() {
 }
 bool nobody() {const Pair p=ask(playerId);return !(p.lo|p.hi) || !yes(exists,{p.lo,p.hi});} // a loading screen or the main menu
 bool held() { // the pictures given early are still there after the load
-    for(auto& p:on) if(const Q k=inGame(p.t.key)) for(int i:p.slots) for(auto* v:{&slots[i].pics,&slots[i].places}) for(Q a:*v) {
+    for(auto& p:on) if(const Q k=inGame(picOf(p.t))) for(int i:p.slots) for(auto* v:{&slots[i].pics,&slots[i].places}) for(Q a:*v) {
         __try {if(at<Q>(a)!=k) return false;} __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
     }
     return true;
@@ -775,7 +811,7 @@ bool apply(Q now) {
     if(!readLook(now_)) return false;
     readLook(theirs,1-me);                                    // a place both would have shows one picture on both
     const U handle=now_.handle;
-    endDress();
+    calm=false;endDress();
     {Pair ped;body_.clear();if(her(ped)) if(U set=readHer(ped)) ask(freeSet,{set});}
     std::vector<Put> next;std::vector<char> busy(slotCount),kept(on.size());
     for(int i=0;i<slotCount;i++) busy[i]=inUse(i,rest.on);
@@ -798,7 +834,7 @@ bool apply(Q now) {
             if(f.more && few>>f.sheet&1) {shortage=tr("Не хватило места для всей картинки: сними одну из тату","No room for the whole picture: take one of the tattoos off");continue;}
             auto s=take(f.sheet,f.pieces,busy);
             if(s.empty()) {shortage=tr("Не хватило места для всей картинки: сними одну из тату","No room for the whole picture: take one of the tattoos off");continue;}
-            for(int i:s) {if(write(i,want[w].key,f.m,own1(),&f)) {busy[i]=1;p.slots.push_back(i);fresh_.push_back(i);} else giveBack(i);}
+            for(int i:s) {if(write(i,picOf(want[w]),f.m,own1(),&f,want[w].fade)) {busy[i]=1;p.slots.push_back(i);fresh_.push_back(i);} else giveBack(i);}
         }
         if(p.slots.empty()) {if(!*shortage) shortage=tr("Здесь нет кожи: подвинь тату на тело","No skin here: move the tattoo onto the body");}
         next.push_back(std::move(p));
@@ -809,7 +845,7 @@ bool apply(Q now) {
         const U u=stock[i].item;
         if(!isOurs(u)) ours.push_back(u);
         if(std::find(once.begin(),once.end(),u)==once.end()) once.push_back(u);
-        twice|=onHer(u);
+        twice|=onHer(u);painted[size_t(i)]=onHer(u);
     }
     for(U u:ours) { // whatever is ours, worn and no longer kept goes
         bool stay=false;for(int i=0;i<slotCount;i++) stay|=stock[i].item==u && busy[i] && std::find(fresh_.begin(),fresh_.end(),i)==fresh_.end();
@@ -853,8 +889,10 @@ void dress(Q now) {
     if(!set) return;
     int wrong=0;
     for(U u:once) if(onHer(u) && !l.has(u)) wrong+=yes(nRemove,{set,u});
-    for(auto& o:on) for(int i:o.slots) if(const U u=stock[i].item;l.has(u) && !onHer(u)) wrong+=yes(nInsert,{set,Q(fresh)<<32|u});
-    const auto stack=restack(body_.data(),body_.size(),{});    // on her in another order than the list has
+    bool bare=false;                                          // first without these, the next time with them
+    for(auto& o:on) for(int i:o.slots) if(const U u=stock[i].item;!onHer(u)) {painted[size_t(i)]=0;if(l.has(u)) wrong+=yes(nInsert,{set,Q(fresh)<<32|u});}
+        else if(painted[size_t(i)] && l.has(u)) {bare=true;wrong+=yes(nRemove,{set,u});}
+    const auto stack=bare?std::vector<int>{}:restack(body_.data(),body_.size(),{});    // on her in another order than the list has
     if(!stack.empty() && dressed<2) {
         for(int i:stack) yes(nRemove,{set,stock[i].item});
         for(int i:stack) if(l.has(stock[i].item)) wrong+=yes(nInsert,{set,Q(fresh)<<32|stock[i].item});
@@ -871,8 +909,8 @@ bool stillOn() { // of those to come back with another picture: she has to lose 
     Pair p;U set;
     if(!her(p) || !(set=readHer(p))) return false;
     ask(freeSet,{set});
-    for(int i:later) if(onHer(stock[i].item)) return true;
-    return false;
+    bool still=false;for(int i:later) {if(onHer(stock[i].item)) still=true;else painted[size_t(i)]=0;}
+    return still;
 }
 void finish(Q now) { // the second half of a change that needs two rebuilds
     again=0;
@@ -928,7 +966,7 @@ void colour(const float* at_,int level,float* o) { // of the picture, smooth bet
     const uint8_t *a=&body->pic[l][size_t(j*W+i)*3],*b=a+W*3;
     for(int k=0;k<3;k++) o[k]=(float(a[k])*(1-fx)+float(a[k+3])*fx)*(1-fy)+(float(b[k])*(1-fx)+float(b[k+3])*fx)*fy;
 }
-struct Ink { const Picture* p; std::vector<Fit> f; bool sel; float dots; }; // dots: about how many of the screen across it
+struct Ink { const Picture* p; std::vector<Fit> f; bool sel; float dots; bool grey; float op; }; // dots: about how many of the screen across it
 void sample(const std::vector<uint8_t>& from_,int n,float a,float b,float* c) { // smooth between the preview's dots
     const float x=std::clamp(a*float(n)-.5f,0.f,float(n)-1.01f),y=std::clamp(b*float(n)-.5f,0.f,float(n)-1.01f);const int i=int(x),j=int(y);const float fx=x-float(i),fy=y-float(j);
     const uint8_t* q=&from_[size_t(j*n+i)*4];c[0]=c[1]=c[2]=c[3]=0;
@@ -955,6 +993,8 @@ void shade(const Raster& r,const Cam& c,const std::vector<Ink>& inks,std::vector
             for(const Ink& t:inks) for(const Fit& f:t.f) {
                 float a,b,q[4];if(!on_(f,uv,kind,a,b)) continue;
                 if(t.dots>200) sample(t.p->small,side,a,b,q);else sample(t.p->tiny,small,a,b,q);
+                if(t.grey) {constexpr float ink[3]={34,46,58};q[3]*=std::sqrt(1-(q[0]+q[1]+q[2])/765);for(int o=0;o<3;o++) q[o]=ink[o];} // as add.py makes the copy
+                q[3]*=t.op;
                 for(int o=0;o<3;o++) k[o]+=(q[o]-k[o])*q[3];
                 if(t.sel) {const float rim=std::min({a,1-a,b,1-b})*t.dots;if(rim<2.5f) for(float& v:k) v+=(255-v)*.75f;}
             }
@@ -987,9 +1027,9 @@ bool toView(const float uv[3][2],int kind,int keep,int& view,float& x,float& y) 
 // --- the editor: hook thread, painter thread and overlay thread only touch this, under its lock ---
 struct Rect { float x,y,w,h; bool has(float a,float b) const {return a>=x && b>=y && a<x+w && b<y+h;} };
 constexpr int perPage=7;
-enum Button { NONE=-1, SMALLER, BIGGER, LEFT_, RIGHT_, TAKE_OFF, SPIN, FLY, LAYERS, LIVE, LANG, UNDO, SAVE, BACK, NEXT, HER, HIM, PICTURES, FOLDER, PLAY, BUTTONS }; // from HER on: only without the game
-const char* const caption[2][BUTTONS]={{"Меньше","Больше","Наклон <","Наклон >","Убрать","Крутить","Полёт F","Слои","Камера","EN","Шаг назад","Готово","<",">","Люсия","Джейсон","Добавить картинки","Папка","Играть"},
-                                      {"Smaller","Bigger","Tilt <","Tilt >","Take off","Spin","Fly F","Layers","Camera","RU","Step back","Done","<",">","Lucia","Jason","Add pictures","Folder","Play"}};
+enum Button { NONE=-1, GO_LEFT, GO_UP, GO_RIGHT, GO_DOWN, SMALLER, BIGGER, LEFT_, RIGHT_, GREY, TAKE_OFF, SPIN, FLY, LAYERS, LIVE, LANG, UNDO, SAVE, BACK, NEXT, HER, HIM, PICTURES, FOLDER, PLAY, BUTTONS }; // the first four in the order of the arrow keys; from HER on: only without the game
+const char* const caption[2][BUTTONS]={{"","","","","Меньше","Больше","Наклон <","Наклон >","Ч/Б","Убрать","Крутить","Полёт F","Слои","Камера","EN","Шаг назад","Готово","<",">","Люсия","Джейсон","Добавить картинки","Папка","Играть"},
+                                      {"","","","","Smaller","Bigger","Tilt <","Tilt >","B&W","Take off","Spin","Fly F","Layers","Camera","RU","Step back","Done","<",">","Lucia","Jason","Add pictures","Folder","Play"}};
 struct Spot { const char *name,*en; Cam c; };
 const Spot tabs[]={{"Всё тело","Whole body",{}},{"Спина","Back",{3.1416f,0,2.1f,{0,.2f,0}}},{"Грудь","Chest",{0,0,2.4f,{0,.27f,0}}},{"Правая рука","Right arm",{3.1416f,1.1f,2.2f,{-.46f,.36f,0}}},{"Левая рука","Left arm",{3.1416f,1.1f,2.2f,{.46f,.36f,0}}},{"Ноги","Legs",{0,0,1.7f,{0,-.5f,0}}},{"Лицо","Face",{0,0,5,{0,.67f,0}}}};
 constexpr int faceTab=6;
@@ -1001,7 +1041,7 @@ struct Editor {
     Cam cam,goal;
     int sel=-1,top=0,tab=0;                                   // top: first picture in the row
     float W=1920,H=1080,x=600,y=500;                          // the screen and the own cursor
-    bool drag=false,pulled=false,moved=false,turn=false,pan=false,hold=false,spin=true,shift=false,ctrl=false,fly=false,free=false,look=false,layers=true; // free: the game's camera flies by itself; look: the mouse turns it while held, fly: all the time
+    bool drag=false,pulled=false,moved=false,turn=false,pan=false,hold=false,slide=false,spin=true,shift=false,ctrl=false,fly=false,free=false,look=false,layers=true; // free: the game's camera flies by itself; look: the mouse turns it while held, fly: all the time
     float lookX=0,lookY=0,lens=1;                             // of the free camera: how far the mouse went, the wheel
     float dx=0,dy=0,went=0;                                   // went: how far the mouse moved with the right button down
     bool down[256]{},ate[256]{};                              // ate: this press was kept from the game
@@ -1015,7 +1055,15 @@ int edited=0;                                                 // whose tattoos t
 std::atomic<bool> open_{},applyAsked{},saveAsked{},hooksOn{},menuUp{},camera{};
 std::atomic<int> undoAsked{},appAsked{NONE};
 std::atomic<Q> drawnAt{};
-struct Layout { float s; int top; Rect panel,grip,tabs,stage,row,cell,layers,button[BUTTONS];
+std::vector<std::vector<int>> rows_() { // the list of layers, the topmost first: all pieces of one tattoo are one row, its topmost piece first
+    std::vector<std::vector<int>> o;std::vector<const Picture*> p;for(auto& t:ed.list) p.push_back(find(t.key));
+    for(int i=int(ed.list.size())-1;i>=0;i--) {
+        const Picture* q=p[size_t(i)];const auto r=!q || q->whole.empty()?o.end():std::find_if(o.begin(),o.end(),[&](auto& l){const Picture* c=p[size_t(l[0])];return c && c->whole==q->whole;});
+        if(r==o.end()) o.push_back({i});else r->push_back(i);
+    }
+    return o;
+}
+struct Layout { float s; int top; Rect fade,panel,grip,tabs,stage,row,cell,layers,button[BUTTONS];
     Rect layer(int n) const {return {layers.x+8*s,layers.y+(52+44*float(n-top))*s,layers.w-16*s,42*s};} // the n-th from the top
     Rect mark(int n,int part) const {const Rect r=layer(n);return {r.x+r.w+float(part*32-164)*s,r.y+4*s,32*s,34*s};} // 1 eye, 2 up, 3 down, 4 bin
 };
@@ -1029,9 +1077,11 @@ Layout layout() {
     l.tabs={p.x+20*s,p.y+894*s,p.w-40*s,42*s};
     auto b=[&](int i,float x,float y,float w,float h=38){l.button[i]={p.x+x*s,p.y+y*s,w*s,h*s};};
     b(SPIN,776,20,120);b(FLY,776,64,120);b(LAYERS,776,108,120);b(LIVE,776,152,120);b(LANG,24,20,64);if(offline) l.button[LAYERS]=l.button[FLY];
-    const float w=370*s,right=p.x+p.w+10*s,all=float(ed.list.size()),h=(60+44*std::clamp(all,1.f,float(rowsMost)))*s;l.top=std::clamp(ed.layerTop,0,std::max(0,int(all)-rowsMost)); // beside the menu, where there is room
+    const float w=370*s,right=p.x+p.w+10*s,all=float(rows_().size()),h=(60+44*std::clamp(all,1.f,float(rowsMost)))*s;l.top=std::clamp(ed.layerTop,0,std::max(0,int(all)-rowsMost)); // beside the menu, where there is room
     l.layers={std::clamp(right+w<=ed.W?right:p.x-10*s-w,0.f,std::max(0.f,ed.W-w)),std::clamp(p.y,0.f,std::max(0.f,ed.H-h)),w,h};
     float x=24;for(int i=SMALLER;i<=TAKE_OFF;i++) {b(i,x,592,112);x+=114;}
+    b(GO_LEFT,776,544,38);b(GO_UP,817,502,38);b(GO_DOWN,817,544,38);b(GO_RIGHT,858,544,38);
+    l.fade={p.x+720*s,p.y+588*s,176*s,46*s};
     b(UNDO,630,948,138);b(SAVE,772,948,124);b(BACK,8,756,34,112);b(NEXT,878,756,34,112);
     if(offline) {b(HER,936,62,184,46);b(HIM,1124,62,184,46);b(PICTURES,936,116,372,46);b(FOLDER,936,170,184,46);b(PLAY,1124,170,184,46);l.layers={p.x+937*s,p.y+228*s,w,h};}
     return l;
@@ -1066,13 +1116,20 @@ int under(const Hit& h) { // the topmost tattoo there
     for(int i=int(ed.list.size())-1;i>=0;i--) if(!ed.list[size_t(i)].off) for(const Fit& f:ed.fits[size_t(i)]) if(on_(f,h.uv,h.kind,a,b)) return i;
     return -1;
 }
-void face(const Worn& t) { // turns the figure so that the tattoo is in front
-    const View& v=views[size_t(t.view)];int best=-1;float near_=1e9f;
-    for(int c=0;c<int(v.cells.size());c++) if(v.cells[size_t(c)].piece) {const float d=std::hypot((float(c%v.gw)+.5f)/float(v.gw)-t.x,(float(c/v.gw)+.5f)/float(v.gw)-t.y);if(d<near_) {near_=d;best=c;}}
-    if(best<0) return;
-    const Cell& k=v.cells[size_t(best)];const Vert* at_=nullptr;near_=1e9f;
+const Vert* skinAt(const Cell& k) { // the point of the figure nearest to a place on the drawing views
+    const Vert* at_=nullptr;float near_=1e9f;
     for(const Vert& q:body->v) if(int(q.kind)==k.piece && !(q.cloth>0) && (k.sheet!=4 || k.piece!=2 || (q.p[0]>0)==(k.tile==1))) { // the arms meet on their sheet
         const float d=std::hypot(q.uv[k.sheet-2][0]-k.u,q.uv[k.sheet-2][1]-k.v);if(d<near_) {near_=d;at_=&q;}}
+    return at_;
+}
+const Cell* middle(const Worn& t) { // the skin nearest to the middle of a tattoo
+    const View& v=views[size_t(t.view)];int best=-1;float near_=1e9f;
+    for(int c=0;c<int(v.cells.size());c++) if(v.cells[size_t(c)].piece) {const float d=std::hypot((float(c%v.gw)+.5f)/float(v.gw)-t.x,(float(c/v.gw)+.5f)/float(v.gw)-t.y);if(d<near_) {near_=d;best=c;}}
+    return best<0?nullptr:&v.cells[size_t(best)];
+}
+void face(const Worn& t) { // turns the figure so that the tattoo is in front
+    const Cell* const c=middle(t);if(!c) return;
+    const Cell& k=*c;const Vert* const at_=skinAt(k);
     if(!at_) return;
     ed.spin=false;ed.goal.ang=std::atan2(-at_->n[0],at_->n[2]);ed.goal.tilt=std::clamp(std::asin(std::clamp(at_->n[1],-1.f,1.f)),-1.2f,1.2f);
     ed.goal.zoom=std::clamp(.75f/std::max(.1f,std::max(t.w,t.h)*body->wide[size_t(t.view)]),1.f,k.piece==1?5.f:3.f);
@@ -1080,7 +1137,7 @@ void face(const Worn& t) { // turns the figure so that the tattoo is in front
 }
 void drop(int i) {
     if(i<0 || i>=int(ed.list.size())) return;
-    ed.list.erase(ed.list.begin()+i);ed.sel=-1;ed.drag=false;ed.dirty=true;applyAsked=true;
+    const Q k=ed.list[size_t(i)].key;ed.list.erase(ed.list.begin()+i);std::erase_if(ed.list,[&](const Worn& w){return together_(w.key,k);});ed.sel=-1;ed.drag=false;ed.dirty=true;applyAsked=true;
 }
 void toLimb(Worn& t) { // in the middle of that limb, no wider than it
     const View& v=views[size_t(t.view)];const int c=std::clamp(int(t.y*float(v.gw)),0,v.gh-1)*v.gw+std::clamp(int(t.x*float(v.gw)),0,v.gw-1);
@@ -1122,6 +1179,36 @@ void size_(float k) {
     if(ed.sel<0) return;
     Worn& t=ed.list[size_t(ed.sel)];k=std::clamp(k,.03f/std::min(t.w,t.h),3/std::max(t.w,t.h));t.w*=k;t.h*=k;ed.dirty=true;
 }
+void dress(bool grey,int fade) { // of all pieces of the chosen one
+    refit();const Worn t=ed.list[size_t(ed.sel)];
+    for(size_t i=0;i<ed.list.size();i++) if(Worn& w=ed.list[i];int(i)==ed.sel || together_(w.key,t.key)) {w.grey=grey;w.fade=fade;ed.fitted[i]=w;} // its place is the same
+    ed.dirty=true;
+}
+void slide_(const Layout& l) {dress(ed.list[size_t(ed.sel)].grey,int(std::lround(std::clamp((ed.x-l.fade.x-8*l.s)/(l.fade.w-16*l.s),0.f,1.f)*fadeMost/5))*5);}
+void greyOut() {
+    const Worn t=ed.list[size_t(ed.sel)];bool any=false,late=false;
+    for(const Worn& w:ed.list) if(w==t || together_(w.key,t.key)) if(const Picture* p=find(w.key)) {any|=p->grey!=0;late|=p->fresh && !offline;}
+    ed.hint=late?tr("Ч/Б новой картинки появится после перезапуска игры","Black and white of a new picture comes with the next start"):any?"":tr("Эта тату и так без цвета","This one has no colours");
+    if(any || t.grey) {dress(!t.grey,t.fade);applyAsked=true;}
+}
+void nudge(int b,Q now) { // a little step the way the arrow shows on the screen: 2 mm, with Shift 1 cm
+    if(ed.sel<0) return;
+    Worn& t=ed.list[size_t(ed.sel)];const View& v=views[size_t(t.view)];const float n=float(v.gw),step=(ed.shift?.01f:.002f)/body->wide[size_t(t.view)];
+    auto cellAt=[&](float x,float y)->const Cell*{const int i=int(std::floor(x*n)),j=int(std::floor(y*n));if(i<0 || j<0 || i>=v.gw || j>=v.gh) return nullptr;const Cell& c=v.cells[size_t(j*v.gw+i)];return c.piece?&c:nullptr;};
+    const Eye e(ed.cam,1000,1000);constexpr int dx[4]={-1,0,1,0},dy[4]={0,-1,0,1};const Cell* const here=middle(t);int way=b;float most=0; // which way on the drawing is that? An arm lies across on the figure, and upright there
+    if(here) {const int c0=int(here-v.cells.data());const float x0=(float(c0%v.gw)+.5f)/n,y0=(float(c0/v.gw)+.5f)/n;for(int axis=0;axis<2;axis++) {
+        float p[2][3];bool ok=true;                           // the figure's skin on either side, on one at the least
+        for(int side_:{0,1}) {
+            const int w=axis+side_*2;const Cell* to_=nullptr;for(float far_=.05f;far_>.01f && !to_;far_-=.01f) {to_=cellAt(x0+float(dx[w])*far_,y0+float(dy[w])*far_);if(to_ && (to_->piece!=here->piece || to_->sheet!=here->sheet)) to_=nullptr;}
+            const Vert* const a=skinAt(to_?*to_:*here);if(a) e.point(a->p,p[side_]);else ok=false;
+        }
+        const float X=ok?p[1][0]-p[0][0]:0,Y=ok?p[1][1]-p[0][1]:0,len=std::hypot(X,Y),d=len>0?(X*float(dx[b])+Y*float(dy[b]))/len:0;
+        if(std::fabs(d)>most) {most=std::fabs(d);way=axis+(d>0?2:0);}
+    }}
+    Worn to_=t;to_.x+=float(dx[way])*step;to_.y+=float(dy[way])*step;ed.spin=false;ed.hint="";
+    if(fit(v,to_).empty()) {ed.hint=tr("Дальше перетащи мышкой","Drag it by mouse from here");return;}
+    t=to_;ed.dirty=true;ed.wheelAt=now;
+}
 void turn_(float a) {if(ed.sel>=0) {Worn& t=ed.list[size_t(ed.sel)];t.turn=std::remainder(t.turn+a,6.2831853f);ed.dirty=true;}}
 void page_(int by) {
     const int most=std::max(0,(int(shelf.size())-1)/perPage*perPage),was=ed.top;ed.top=std::clamp(ed.top+by,0,most);ed.thumbs|=ed.top!=was;
@@ -1137,13 +1224,21 @@ void flight(bool on_) {
 }
 void together() {if(beside) ed.free=false;}                   // the menu's own turning and zooming takes the game's camera along again
 void layerClick(const Layout& l) { // the list beside the menu, the topmost tattoo first
-    const int all=int(ed.list.size()),n=l.top+int((ed.y-l.layer(l.top).y)/(44*l.s)),i=all-1-n;
-    if(ed.y<l.layer(l.top).y || i<0 || i>=all || n>=l.top+rowsMost) return;
+    auto rows=rows_();const int all=int(rows.size()),n=l.top+int((ed.y-l.layer(l.top).y)/(44*l.s));
+    if(ed.y<l.layer(l.top).y || n<0 || n>=all || n>=l.top+rowsMost) return;
+    const std::vector<int> row=rows[size_t(n)];const int i=row.back();const Worn now=ed.list[size_t(i)];
     int part=0;for(int p=1;p<5;p++) if(l.mark(n,p).has(ed.x,ed.y)) part=p;
-    if(!part) {ed.sel=i;ed.dirty=true;if(!ed.list[size_t(i)].off) face(ed.list[size_t(i)]);return;}
-    if(part==4) {const int was=ed.sel;drop(i);ed.sel=was==i?-1:was>i?was-1:was;ed.hint="";return;}
-    if(part==1) ed.list[size_t(i)].off^=true;
-    else {const int to_=part==2?i+1:i-1;if(to_<0 || to_>=all) return;std::swap(ed.list[size_t(i)],ed.list[size_t(to_)]);if(ed.sel==i) ed.sel=to_;else if(ed.sel==to_) ed.sel=i;}
+    if(!part) {ed.sel=i;ed.dirty=true;if(row.size()>1) {ed.tab=0;ed.goal={};} else if(!now.off) face(now);return;}
+    const Worn chosen=ed.sel>=0?ed.list[size_t(ed.sel)]:Worn{};const bool had=ed.sel>=0;
+    if(part==4) drop(i);
+    else if(part==1) for(int k:row) ed.list[size_t(k)].off=!now.off;
+    else {
+        const int to_=part==2?n-1:n+1;if(to_<0 || to_>=all) return;
+        std::swap(rows[size_t(n)],rows[size_t(to_)]);std::vector<Worn> l2;
+        for(size_t r=rows.size();r--;) for(size_t k=rows[r].size();k--;) l2.push_back(ed.list[size_t(rows[r][k])]);
+        ed.list=l2;
+    }
+    if(had && part!=1) {const auto o=std::find(ed.list.begin(),ed.list.end(),chosen);ed.sel=o==ed.list.end()?-1:int(o-ed.list.begin());}
     ed.dirty=applyAsked=true;ed.hint="";
 }
 void follow();
@@ -1151,6 +1246,7 @@ void mouseMove(float dx,float dy) {
     std::lock_guard g(ed.lock);const float x0=ed.x,y0=ed.y;
     if(ed.fly || ed.look) {ed.free=true;ed.lookX+=dx*1080/ed.H;ed.lookY+=dy*1080/ed.H;return;}
     ed.x=std::clamp(ed.x+dx,0.f,ed.W-1);ed.y=std::clamp(ed.y+dy,0.f,ed.H-1);
+    if(ed.slide) {slide_(layout());return;}
     if(ed.hold) {
         const Layout a=layout();panelX=(a.panel.x+ed.x-x0)/a.s-40;panelY=(a.panel.y+ed.y-y0-(ed.H-1000*a.s)/2)/a.s;
         const Layout b=layout();panelX=b.panel.x/b.s-40;panelY=(b.panel.y-(ed.H-1000*b.s)/2)/b.s;return;
@@ -1166,12 +1262,14 @@ std::atomic<bool> reword{};                                   // another languag
 void mouseLeft(bool down,Q now=GetTickCount64()) {
     std::lock_guard g(ed.lock);
     if(ed.fly) {if(down) flight(false);return;}
-    if(!down) {follow();if(ed.drag && ed.moved) applyAsked=true;ed.drag=ed.moved=ed.turn=ed.look=false;if(ed.hold) {ed.hold=false;placed=true;}return;}
+    if(!down) {follow();if((ed.drag && ed.moved) || ed.slide) applyAsked=true;ed.slide=ed.drag=ed.moved=ed.turn=ed.look=false;if(ed.hold) {ed.hold=false;placed=true;}return;}
     const Layout l=layout();const int b=buttonAt(l,ed.x,ed.y);
     if(onLayers(l,ed.x,ed.y)) layerClick(l);
     else if(b!=NONE) {
-        if(b==SMALLER || b==BIGGER) {size_(b==BIGGER?1.1f:1/1.1f);ed.wheelAt=now;}
+        if(b<=GO_DOWN) nudge(b,now);
+        else if(b==SMALLER || b==BIGGER) {size_(b==BIGGER?1.1f:1/1.1f);ed.wheelAt=now;}
         else if(b==LEFT_ || b==RIGHT_) {turn_(b==RIGHT_?.1745f:-.1745f);ed.wheelAt=now;}
+        else if(b==GREY) greyOut();
         else if(b==TAKE_OFF) drop(ed.sel);
         else if(b==SPIN) ed.spin=!ed.spin;
         else if(b==FLY) flight(true);
@@ -1182,11 +1280,12 @@ void mouseLeft(bool down,Q now=GetTickCount64()) {
         else if(b==SAVE) saveAsked=true;
         else if(b>=HER) appAsked=b;
         else page_(b==NEXT?perPage:-perPage);
+    } else if(ed.sel>=0 && l.fade.has(ed.x,ed.y)) {ed.slide=true;ed.hint="";slide_(l);
     } else if(l.tabs.has(ed.x,ed.y)) {
         ed.tab=std::min(int(std::size(tabs))-1,int((ed.x-l.tabs.x)/l.tabs.w*float(std::size(tabs))));ed.goal=tabs[ed.tab].c;ed.spin=false;together();ed.sel=-1;ed.dirty=true;
     } else if(l.row.has(ed.x,ed.y)) {
         const size_t i=size_t(ed.top)+size_t((ed.x-l.row.x)/l.cell.w);
-        if(i<shelf.size()) {if(shelf[i].pics.size()>1) addAll(shelf[i]);else add(pictures[size_t(shelf[i].pics[0])]);}
+        if(i<shelf.size()) {if(shelf[i].set || shelf[i].pics.size()>1) addAll(shelf[i]);else add(pictures[size_t(shelf[i].pics[0])]);}
     } else if(l.stage.has(ed.x,ed.y) && !ed.pan) {
         Hit h;ed.spin=false;ed.goal=ed.cam;const int was=ed.sel;ed.sel=hitAt(l,ed.x,ed.y,h)?under(h):-1;ed.dirty|=ed.sel!=was;
         if(ed.sel<0) {ed.turn=true;return;}
@@ -1233,6 +1332,11 @@ bool key(U vk,bool down,Q now) {
         if(!down) {const bool ate=ed.ate[vk];ed.ate[vk]=false;return ate;}
         if(!was) {ed.ate[vk]=true;if(vk=='F') flight(!ed.fly);else ed.free=true;}
         return ed.ate[vk];
+    }
+    if(vk>=VK_LEFT && vk<=VK_DOWN) { // held, it goes on
+        if(!down) {const bool ate=ed.ate[vk];ed.ate[vk]=false;return ate;}
+        if(ed.sel<0 || ed.fly || ed.drag) return ed.ate[vk];
+        ed.ate[vk]=true;nudge(int(vk-VK_LEFT),now);return true;
     }
     if(vk!=VK_RETURN && vk!=VK_ESCAPE && vk!=VK_BACK && vk!=hotkey) return false;
     const bool again_=ed.down[vk];ed.down[vk]=down;
@@ -1289,8 +1393,8 @@ void openEditor(Q now) {
     closeEditor();                                            // the threads of the last time, long done
     edited=me;body=&bodies[me && !bodies[1].t.empty()];
     std::lock_guard g(ed.lock);
-    ed.list=want;ed.sel=-1;ed.drag=ed.pulled=ed.moved=ed.turn=ed.pan=ed.hold=ed.fly=ed.free=ed.look=false;ed.lookX=ed.lookY=0;ed.lens=1;ed.shift=ed.ctrl=ed.down['Z']=false;ed.spin=true;ed.tab=0;ed.cam=ed.goal={};ed.dirty=ed.thumbs=true;ed.wheelAt=0;ed.layerTop=0;ed.opened=now;ed.hint="";
-    for(U k:{U(VK_RETURN),U(VK_ESCAPE),U(VK_BACK),hotkey,U('F'),U('W'),U('A'),U('S'),U('D'),U('Q'),U('E')}) {ed.down[k]=GetAsyncKeyState(int(k))<0;ed.ate[k]=false;}
+    ed.list=want;ed.sel=-1;ed.slide=ed.drag=ed.pulled=ed.moved=ed.turn=ed.pan=ed.hold=ed.fly=ed.free=ed.look=false;ed.lookX=ed.lookY=0;ed.lens=1;ed.shift=ed.ctrl=ed.down['Z']=false;ed.spin=true;ed.tab=0;ed.cam=ed.goal={};ed.dirty=ed.thumbs=true;ed.wheelAt=0;ed.layerTop=0;ed.opened=now;ed.hint="";
+    for(U k:{U(VK_RETURN),U(VK_ESCAPE),U(VK_BACK),hotkey,U('F'),U('W'),U('A'),U('S'),U('D'),U('Q'),U('E'),U(VK_LEFT),U(VK_UP),U(VK_RIGHT),U(VK_DOWN)}) {ed.down[k]=GetAsyncKeyState(int(k))<0;ed.ate[k]=false;}
     applyAsked=saveAsked=camera=false;undoAsked=0;drawnAt=now;open_=true;
     hooks=std::thread(listen);painter=std::thread(paint);
 }
@@ -1323,7 +1427,7 @@ struct Painter {
             moved=!drawn || W!=w || H!=h || memcmp(&c,&last,sizeof c);list=ed.dirty;ed.dirty=false;
             if(!moved && !list && fine) return false;
             refit();
-            for(size_t i=0;i<ed.list.size();i++) {const Worn& t=ed.list[i];if(const Picture* p=t.off?nullptr:find(t.key)) inks.push_back({p,ed.fits[i],int(i)==ed.sel,std::max(t.w,t.h)*body->wide[size_t(t.view)]*c.zoom*float(H)/1.86f});}
+            for(size_t i=0;i<ed.list.size();i++) {const Worn& t=ed.list[i];if(const Picture* p=t.off?nullptr:find(t.key)) inks.push_back({p,ed.fits[i],int(i)==ed.sel,std::max(t.w,t.h)*body->wide[size_t(t.view)]*c.zoom*float(H)/1.86f,t.grey && p->grey,float(100-t.fade)/100});}
         }
         const int n=moved || list?1:2;                         // at rest: once more, twice as fine
         if(moved || n==2 || r.w!=W*n) raster(c,W*n,H*n,r);
@@ -1496,7 +1600,15 @@ void VISE_CALL draw(void*,const vise_draw_api_v1* d) {
     for(int i=0;i<BUTTONS;i++) if(shown(i)) {
         const Rect& b=l.button[i];
         if(i==BACK || i==NEXT) text(b.x+b.w/2,b.y+b.h/2,caption[english][i],40,b.has(ed.x,ed.y)?cyan:white,.5f,true);
-        else key_(b,caption[english][i],i==SAVE || (i==SPIN && ed.spin) || (i==FLY && ed.fly) || (i==LAYERS && ed.layers) || (i==LIVE && beside && !ed.free) || i==PLAY || i==(edited?HIM:HER),i>=HER?24.f:21.f);
+        else if(i<=GO_DOWN) {
+            key_(b,"",false,20);const int z=std::max(8,int(20*s));static const char* const id[4]={"\1gl","\1u","\1gr","\1d"};
+            cut(letters.shape(id[i]+std::to_string(z),z,z,[&](float x,float y){const float a=i%2?x:y,c=i==GO_LEFT?x:i==GO_RIGHT?1-x:i==GO_UP?y:1-y;return c<.78f && c-.2f>std::fabs(a-.5f)*1.3f;}),b.x+(b.w-float(z))/2,b.y+(b.h-float(z))/2,b.has(ed.x,ed.y)?cyan:white,1);
+        } else key_(b,caption[english][i],i==SAVE || (i==SPIN && ed.spin) || (i==FLY && ed.fly) || (i==LAYERS && ed.layers) || (i==LIVE && beside && !ed.free) || (i==GREY && ed.list[size_t(ed.sel)].grey) || i==PLAY || i==(edited?HIM:HER),i>=HER?24.f:21.f);
+    }
+    if(ed.sel>=0) { // how much skin shows through the chosen one
+        const Rect& q=l.fade;const int v=ed.list[size_t(ed.sel)].fade;const float w=q.w-16*s,x=q.x+8*s,y=q.y+35*s,k=w*float(v)/fadeMost;const bool here=ed.slide || q.has(ed.x,ed.y);char t[60];
+        sprintf_s(t,tr("Прозрачность %d%%","Transparency %d%%"),v);box(q,plate,.92f,4);text(q.x+q.w/2,q.y+14*s,t,19,white,.5f,false,w);
+        box({x,y-2*s,w,4*s},grey,1,2);box({x,y-2*s,k,4*s},cyan,1,2);box({x+k-6*s,y-8*s,12*s,16*s},here?cyan:white,1,4);
     }
     if(!signId) if(signId=d->create_canvas(d->ctx,signW,signH);signId && !d->update_canvas(d->ctx,signId,reinterpret_cast<const uint8_t*>(sign),sizeof sign,signW*4)) free(signId);
     if(signId) d->draw_canvas(d->ctx,signId,std::round(p.x+(offline?940:104)*s),std::round(p.y+(offline?9:14)*s),54*s*signW/signH,54*s,1,1,1,1);
@@ -1507,13 +1619,13 @@ void VISE_CALL draw(void*,const vise_draw_api_v1* d) {
             static std::vector<uint8_t> px;layered=keys;composeLayers(px);if(!layerId) layerId=d->create_canvas(d->ctx,chip*chips,chip*chips);
             if(!layerId || !d->update_canvas(d->ctx,layerId,px.data(),px.size(),chip*chips*4)) layered.clear();
         }
-        const Rect& q=l.layers;d->draw_rect_gradient(d->ctx,q.x,q.y,q.w,q.h,.17f,.155f,.215f,.97f,.055f,.05f,.075f,.97f,VISE_GRADIENT_VERTICAL);
-        text(q.x+14*s,q.y+27*s,tr("Слои","Layers"),30,white);text(q.x+q.w-14*s,q.y+28*s,keys.empty()?tr("Пока пусто","Empty so far"):ed.list.size()>size_t(rowsMost)?tr("Колесо: ещё слои","Wheel: more layers"):tr("Верхний лежит сверху","The first is on top"),18,dim,1);
-        const int all=int(ed.list.size());
+        const auto rows=rows_();const Rect& q=l.layers;d->draw_rect_gradient(d->ctx,q.x,q.y,q.w,q.h,.17f,.155f,.215f,.97f,.055f,.05f,.075f,.97f,VISE_GRADIENT_VERTICAL);
+        text(q.x+14*s,q.y+27*s,tr("Слои","Layers"),30,white);text(q.x+q.w-14*s,q.y+28*s,keys.empty()?tr("Пока пусто","Empty so far"):rows.size()>size_t(rowsMost)?tr("Колесо: ещё слои","Wheel: more layers"):tr("Верхний лежит сверху","The first is on top"),18,dim,1);
+        const int all=int(rows.size());
         if(all>rowsMost) {const float H=44*float(rowsMost)*s/float(all);box({q.x+q.w-6*s,q.y+52*s+H*float(l.top),4*s,H*float(rowsMost)},cyan,.9f,2);} // how far down the list is
         for(int n=l.top;n<std::min(all,l.top+rowsMost);n++) {
-            const int i=all-1-n;const Worn& t=ed.list[size_t(i)];const Rect w=l.layer(n);const bool here=w.has(ed.x,ed.y);const float c=std::round(36*s),A=t.off?.35f:1.f;
-            box(w,i==ed.sel?grey:here?lit:plate,.92f,4);
+            const int i=rows[size_t(n)].back();const Worn& t=ed.list[size_t(i)];const Rect w=l.layer(n);const bool mine_=std::find(rows[size_t(n)].begin(),rows[size_t(n)].end(),ed.sel)!=rows[size_t(n)].end();const bool here=w.has(ed.x,ed.y);const float c=std::round(36*s),A=t.off?.35f:1.f;
+            box(w,mine_?grey:here?lit:plate,.92f,4);
             if(layerId && !layered.empty()) {const float x=std::round(w.x+4*s),y=std::round(w.y+3*s);d->push_clip_rect(d->ctx,x,y,c,c);d->draw_canvas(d->ctx,layerId,x-c*float(i%chips),y-c*float(i/chips),c*chips,c*chips,1,1,1,A);d->pop_clip_rect(d->ctx);}
             const Picture* p2=find(t.key);if(p2) text(w.x+48*s,w.y+w.h/2,p2->name.c_str(),20,t.off?grey:white,0,false,w.w-190*s);
             for(int part=1;part<5;part++) {
@@ -1843,7 +1955,7 @@ bool changes(Q now,bool& save) { // takes what was done in the menu over into th
                 else if(past.empty()) none=true;
                 else {want=ed.list=past.back();past.pop_back();go=true;}
             }
-            ed.sel=-1;ed.drag=ed.pulled=ed.moved=false;ed.dirty=true;ed.wheelAt=0;if(none) ed.hint=tr("Отменять больше нечего","Nothing more to undo");
+            ed.sel=-1;ed.slide=ed.drag=ed.pulled=ed.moved=false;ed.dirty=true;ed.wheelAt=0;if(none) ed.hint=tr("Отменять больше нечего","Nothing more to undo");
         } else if((go || save) && ed.list!=want) remember();
         if(go || save) {ed.wheelAt=0;want=saved=ed.list;}
     }
@@ -1862,7 +1974,7 @@ void settle(Q now) {
     if(started) bought();
     if(!steady || now_.handle!=seen.handle || now_.n!=seen.n || memcmp(now_.part,seen.part,now_.n*4)) {memcpy(&seen,&now_,offsetof(Look,part)+now_.n*4);steady=now;return;}
     if(now-steady<3000) return;
-    if(started && agrees(now_)) {if(now-redone>120000) tries=0;return;}
+    if(started && agrees(now_)) {calm=true;if(now-redone>120000) tries=0;return;}
     if(started && (now-redone<10000 || tries>=5)) return;     // something else keeps changing the look: leave it
     if(started && ++tries==5) note("the look keeps losing the tattoos, no more tries for now",VISE_LOG_WARN);
     if(!started && !held()) on.clear();                       // the load brought the game's own back: other places
@@ -1934,7 +2046,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
     using namespace mine;
     if(!h || !info || h->abi_major!=1 || h->abi_minor<6 || !h->log || !h->target_image ||
        !h->register_tick || !h->unregister_tick || !h->invoke_native || !h->register_hud || !h->unregister_hud) return VISE_ERR_ABI_MISMATCH;
-    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.3",5},{"Custom",6}};
+    *info={sizeof(*info),1,6,{"Skindicate",10},{"1.0.8",5},{"Custom",6}};
     api=h;
     vise_target_image_info_v1 im{};im.size=sizeof im;
     if(h->target_image(h->ctx,&im)!=VISE_OK || !image_is_1021(im)) {
@@ -1946,7 +2058,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* h,vise_plugin_info_v1* info) {
        h->resolve_native_name(h->ctx,{"VISE::_GET_OUTFIT_COLLECTION_ITEM",33},&itemAt)!=VISE_OK) {loadSet=0;note("nobody can be dressed by the mod itself",VISE_LOG_WARN);}
     if(h->register_hud(h->ctx,draw,nullptr,&hudId)!=VISE_OK) {hudId={};note("no overlay, so no editor",VISE_LOG_WARN);}
     h->register_tick(h->ctx,tick,nullptr,&tickId);
-    note("1.0.3 ready");
+    note("1.0.8 ready");
     return VISE_OK;
 }
 // all_salons calls this when every tattoo is to go, so these do not come back by themselves.

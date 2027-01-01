@@ -1,23 +1,31 @@
-Attach "Templates\Body Lucia.png" or "Templates\Body Jason.png" to ChatGPT or Gemini and copy the text below. Change the THEME line.
+Attach "Templates\Sheet Lucia.png" or "Templates\Sheet Jason.png" to a new chat in ChatGPT or Gemini and copy the text below. Change the THEME line.
 Save the result in full size into the folder "Whole body". The file's name becomes the tattoo's name.
-If it comes out wrong, answer: "Take the original sheet and repeat. Do not change the figures: same pose, size and place."
+If it comes out wrong, answer: "Take the original sheet and repeat. Keep all six parts where they are, with the same size and shape."
 
 =====
 
-Edit the attached picture. It is a sheet for a tattoo in a game: a flat mannequin of an adult, FRONT on the left, BACK on the right. Draw one whole-body tattoo on it.
+Edit the attached picture. It is a flat pattern of an adult game character's skin, made for a tattoo. It has six separate parts:
+- FRONT: the body from the front, without arms and head.
+- BACK: the body from behind, without arms and head.
+- RIGHT ARM and LEFT ARM: the skin of each arm, whole, unrolled into a flat sheet. The shoulder is at the top, the wrist at the bottom, the narrow piece below it is the back of the hand. The middle of the sheet is the outer side of the arm. Its left and right edges meet on the arm.
+- FACE, and BACK OF HEAD.
+Draw one whole-body tattoo on these parts.
 
-THEME: Japanese dragon, waves and peonies. The main drawing on the back, it goes on over the chest and belly, arms and legs in the same style.
+THEME: Japanese dragon, waves and peonies. The main drawing on the back, it goes on over the chest and belly, arms and legs in the same style. Leave the face and the back of the head bare.
 
-DO NOT CHANGE THE FIGURES
-- Both figures stay where they are: same pose, size, outline and body colour. No turning, cropping or zooming.
+DO NOT CHANGE THE PARTS
+- All six parts stay where they are: same size, outline and colour. No turning, cropping, zooming or joining.
 - Landscape picture, 3:2, the largest size you can make.
-- Pure white background. No shadows, volume, folds, face, hair or clothes. The body stays flat, one colour.
+- Pure white background. The skin is flat, one colour, no shadows or folds. Leave the pale face as it is, do not trace it or make it darker.
 
 THE DRAWING
-- Only inside the outline of the body. Nothing on the head, fingers and feet.
+- Only inside the outlines. Nothing on the feet.
+- Arms: rings and bands run straight across the sheet, from the left edge to the right one. At the left and the right edge the drawing is the same at the same height, so that it meets on the arm without a seam.
+- The top of an arm's sheet goes on with the drawing of the shoulder on FRONT and BACK.
+- Face: place everything exactly by the eyes, nose and lips. A seam from the mouth starts right at the corner of the lips.
+- Front and back are one whole tattoo without gaps. On the sides of the body and legs the drawing reaches the very outline and goes on at the same height on the other side. Leave no bare strip along the outline. The same at the shoulders, where the body goes over into the arm.
 - Black and grey: clear dark lines, shading with dots and hatching. Clean skin between the parts, no solid black.
 - Lines not too thin: small details cannot be seen in the game.
-- On the sides the front and the back meet at the same height, so that it looks like one piece.
-- No text, frames, captions or watermarks. Nothing around the figures.
+- No new text, frames or watermarks. Nothing around the parts.
 
-Return one picture with both figures.
+Return one picture with all six parts.

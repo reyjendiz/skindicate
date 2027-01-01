@@ -10,6 +10,9 @@ Press T. Click a picture, then drag it on the body.
    LMB drag      move a tattoo, or turn the body beside it
    RMB           take a tattoo off, or move the view
    Wheel         size of the tattoo, or zoom
+   Arrow keys    move the chosen tattoo by 2 mm, with Shift by 1 cm; the same arrows are in the menu
+   B&W           takes the colours out of the chosen tattoo, once more brings them back
+   Transparency  drag the slider: the tattoo gets paler, the skin shows through
    Layers        what lies over what; the eye hides a tattoo, the bin removes it
    W S A D Q E   fly with the game's camera, Shift is faster
    F ("Fly")     look around without holding a button, F again brings the cursor back
@@ -27,8 +30,8 @@ FOLDERS
    Templates           the sheets to draw on: (clean) has the figure, (empty sheet) is a transparent layer
 
 THE WHOLE BODY IN ONE PICTURE
-Take "Templates\Body Lucia.png" or "Templates\Body Jason.png", draw on it yourself or give it to ChatGPT or Gemini with the
-text from "Whole body prompt.txt". Both figures must keep their pose, size and place. Put the result into "Whole body".
+Take "Templates\Sheet Lucia.png" or "Templates\Sheet Jason.png", draw on it yourself or give it to ChatGPT or Gemini with the
+text from "Whole body prompt.txt". All six parts must keep their size and place. Put the result into "Whole body".
 In the menu it is one tattoo: a click puts all of it on, another takes it off.
 
 TO REMOVE A PICTURE FROM THE LIST
